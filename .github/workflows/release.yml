@@ -15,10 +15,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Create GitHub Release with Portable ZIP
+      - name: Create GitHub Release with Windows, iPhone & Android Assets
         uses: softprops/action-gh-release@v2
         with:
           name: "Buds Switcher ${{ github.ref_name }}"
-          generate_release_notes: true
+          body: |
+            ## İndirme Seçenekleri
+            - **`BudsSwitcher-Windows-iPhone.zip`** — Windows 10/11 + iPhone kullanıcıları için kurulumsuz paket (`BudsSwitcher.exe` + iPhone Sanal Multipoint & Kestirmeler rehberi).
+            - **`BudsSwitcher-Windows-iPhone-Android.zip`** — Tam taşınabilir paket (Windows `.exe` + Android `.apk` + iPhone & Android rehberleri).
+            - **`BudsSwitcher-Android.apk`** — Doğrudan Android telefonunuza indirip kurabileceğiniz imzalı eşlikçi uygulama.
+
+            ### Öne Çıkanlar
+            - **Sanal Multipoint (A2DP Sink):** iPhone veya Android sesini sıfır kurulumla PC kulaklığınıza aktarın (`Ctrl + Alt + I`).
+            - **Sol / Sağ / Kutu (`L / R / K`) Şarj Göstergesi:** BLE Fast Pair (`0xFE2C`), AirPods (`0x004C`) ve Xiaomi (`0x038F`) desteği.
+            - **Tek Örnek Koruması & Akıllı Tam Ekran Gizleme:** Küçük pencerelerde görünür kalır, yalnızca tam ekran oyun/büyük pencerelerde gizlenip %0 CPU uykuya geçer.
           files: |
-            releases/BudsSwitcher-Portable-Win-Android.zip
+            releases/BudsSwitcher-Windows-iPhone.zip
+            releases/BudsSwitcher-Windows-iPhone-Android.zip
+            releases/BudsSwitcher-Android.apk
