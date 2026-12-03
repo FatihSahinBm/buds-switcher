@@ -33,17 +33,17 @@ No extra runtime, Rust, .NET, Python, or Store app is required. Just download th
 
 <div align="center">
 
-[![Download Windows + iPhone](https://img.shields.io/badge/⬇%20Windows%20%2B%20iPhone%20(ZIP)-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)
-[![Download Full Package](https://img.shields.io/badge/⬇%20Windows%20%2B%20iPhone%20%2B%20Android%20(ZIP)-2563EB?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)
+[![Download Full Package](https://img.shields.io/badge/⭐%20MAIN%20PACKAGE%20(Recommended)%20—%20Win%20%2B%20iPhone%20%2B%20Android-2563EB?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)
+[![Download Windows + iPhone](https://img.shields.io/badge/⬇%20Win%20%2B%20iPhone%20Only%20(ZIP)-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)
 [![Download Android APK](https://img.shields.io/badge/⬇%20Android%20APK-059669?style=for-the-badge&logo=android&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)
-[![GitHub Releases](https://img.shields.io/badge/📦%20GitHub%20Releases-1E293B?style=for-the-badge)](https://github.com/FatihSahinBm/buds-switcher/releases)
+[![GitHub Releases](https://img.shields.io/badge/📦%20Releases-1E293B?style=for-the-badge)](https://github.com/FatihSahinBm/buds-switcher/releases)
 
 </div>
 
 | Download File | Platform | Size | Description |
 | :--- | :--- | :---: | :--- |
-| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~745 KB | Windows `.exe` + iPhone Virtual Multipoint & Apple Shortcuts guide (clean package). |
-| **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~793 KB | Full portable bundle (`BudsSwitcher.exe` + `BudsSwitcher-Android.apk` + guides). |
+| ⭐ **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~793 KB | **Main Package (Recommended):** Portable `BudsSwitcher.exe` + optional `BudsSwitcher-Android.apk` + guides. |
+| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~745 KB | Windows `.exe` + iPhone Virtual Multipoint & Apple Shortcuts guide only. |
 | **[`BudsSwitcher-Android.apk`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)** | Android 8.0 – 15 | ~53 KB | *(Optional)* Signed native Android companion app for one-tap switching & L/R/Case battery. |
 
 ### Do I Need to Install the Phone App (APK)? Is It Safe?

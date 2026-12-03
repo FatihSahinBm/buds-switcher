@@ -33,17 +33,17 @@ Hiçbir ek program, Rust, .NET, Python veya mağaza uygulaması kurmanıza gerek
 
 <div align="center">
 
-[![Windows + iPhone İndir](https://img.shields.io/badge/⬇%20Windows%20%2B%20iPhone%20(ZIP)-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)
-[![Tam Paket İndir](https://img.shields.io/badge/⬇%20Windows%20%2B%20iPhone%20%2B%20Android%20(ZIP)-2563EB?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)
-[![Android APK İndir](https://img.shields.io/badge/⬇%20Android%20APK%20İndir-059669?style=for-the-badge&logo=android&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)
-[![GitHub Releases](https://img.shields.io/badge/📦%20GitHub%20Releases-1E293B?style=for-the-badge)](https://github.com/FatihSahinBm/buds-switcher/releases)
+[![Tam Paket İndir](https://img.shields.io/badge/⭐%20ANA%20PAKET%20(Önerilen)%20—%20Win%20%2B%20iPhone%20%2B%20Android-2563EB?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)
+[![Windows + iPhone İndir](https://img.shields.io/badge/⬇%20Sadece%20Win%20%2B%20iPhone%20(ZIP)-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)
+[![Android APK İndir](https://img.shields.io/badge/⬇%20Android%20APK-059669?style=for-the-badge&logo=android&logoColor=white)](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)
+[![GitHub Releases](https://img.shields.io/badge/📦%20Releases-1E293B?style=for-the-badge)](https://github.com/FatihSahinBm/buds-switcher/releases)
 
 </div>
 
 | İndirme Dosyası | Platform | Boyut | Açıklama |
 | :--- | :--- | :---: | :--- |
-| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~745 KB | Sadece Windows `.exe` + iPhone Sanal Multipoint & Apple Kestirmeler rehberi (temiz paket). |
-| **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~793 KB | Tam taşınabilir paket (`BudsSwitcher.exe` + `BudsSwitcher-Android.apk` + rehberler). |
+| ⭐ **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~793 KB | **Ana Paket (Önerilen):** Kurulumsuz `BudsSwitcher.exe` + opsiyonel `BudsSwitcher-Android.apk` + rehberler. |
+| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~745 KB | Sadece Windows `.exe` + iPhone Sanal Multipoint & Apple Kestirmeler rehberi. |
 | **[`BudsSwitcher-Android.apk`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)** | Android 8.0 – 15 | ~53 KB | *(Tamamen opsiyonel)* Doğrudan Android telefonunuza indirip kurabileceğiniz imzalı eşlikçi uygulama. |
 
 ### Telefona Uygulama (APK) Yüklemek Zorunlu mu? Güvenli mi?

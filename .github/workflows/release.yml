@@ -21,8 +21,8 @@ jobs:
           name: "Buds Switcher ${{ github.ref_name }}"
           body: |
             ## 🇺🇸 English — Download Options
-            - **`BudsSwitcher-Windows-iPhone.zip`** — Portable package for Windows 10/11 + iPhone (`BudsSwitcher.exe` + iPhone Virtual Multipoint & Shortcuts guide).
-            - **`BudsSwitcher-Windows-iPhone-Android.zip`** — Full portable bundle (`BudsSwitcher.exe` + optional `BudsSwitcher-Android.apk` + guides).
+            - ⭐ **`BudsSwitcher-Windows-iPhone-Android.zip`** *(Main / Recommended)* — Full portable bundle (`BudsSwitcher.exe` + optional `BudsSwitcher-Android.apk` + guides).
+            - **`BudsSwitcher-Windows-iPhone.zip`** — Portable package for Windows 10/11 + iPhone only (`BudsSwitcher.exe` + iPhone Virtual Multipoint & Shortcuts guide).
             - **`BudsSwitcher-Android.apk`** — *(Optional)* Signed native Android companion app. You do **not** need to install any phone app to use Virtual Multipoint on Windows.
 
             **Security:** 100% Open Source · [VirusTotal 0/67 Clean](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
@@ -30,8 +30,8 @@ jobs:
             ---
 
             ## 🇹🇷 Türkçe — İndirme Seçenekleri
-            - **`BudsSwitcher-Windows-iPhone.zip`** — Windows 10/11 + iPhone kullanıcıları için kurulumsuz paket (`BudsSwitcher.exe` + iPhone Sanal Multipoint & Kestirmeler rehberi).
-            - **`BudsSwitcher-Windows-iPhone-Android.zip`** — Tam taşınabilir paket (`BudsSwitcher.exe` + isteğe bağlı `BudsSwitcher-Android.apk` + rehberler).
+            - ⭐ **`BudsSwitcher-Windows-iPhone-Android.zip`** *(Ana Paket / Önerilen)* — Tam taşınabilir paket (`BudsSwitcher.exe` + isteğe bağlı `BudsSwitcher-Android.apk` + rehberler).
+            - **`BudsSwitcher-Windows-iPhone.zip`** — Sadece Windows 10/11 + iPhone kullanıcıları için kurulumsuz paket (`BudsSwitcher.exe` + iPhone Sanal Multipoint & Kestirmeler rehberi).
             - **`BudsSwitcher-Android.apk`** — *(Tamamen opsiyonel)* PC'den uzaklaşırken telefondan tek dokunuşla geçiş yapmak isteyen Android kullanıcıları için imzalı eşlikçi uygulama. Sadece Sanal Multipoint kullanacaksanız telefona uygulama kurmanıza gerek yoktur.
 
             **Güvenlik & Açık Kaynak:** [VirusTotal 0 / 67 Temiz Raporu](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
