@@ -56,6 +56,8 @@ Hiçbir ek program, Rust, .NET, Python veya mağaza uygulaması kurmanıza gerek
   - Hem Windows ([`src/`](src/)) hem Android ([`android/src/`](android/src/com/budsswitcher/app/MainActivity.java)) kaynak kodlarının tamamı bu repoda açıktır; dışarıya hiçbir veri/telemetri gönderilmez (ağ trafiği yalnızca yerel Wi-Fi içindedir).
   - **VirusTotal Raporu (`BudsSwitcher-Windows-iPhone-Android.zip`):** [**0 / 67 Temiz — Raporu Görüntüle**](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
   - **SHA-256:** `713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382`
+- **Windows SmartScreen ("Bilinmeyen yayıncı") Uyarısı Çıkarsa:**
+  - Uygulama ücretli bir Microsoft kod imzalama sertifikasıyla imzalanmadığı için Windows ilk açılışta *"Windows kişisel bilgisayarınızı korudu / Bilinmeyen yayıncı"* uyarısı gösterebilir. Bu durum tamamen normaldir: pencerede **Ek bilgi → Yine de çalıştır** butonuna tıklayın (veya `.exe` / `.zip` dosyasına sağ tıklayıp **Özellikler → Engellemeyi Kaldır** seçeneğini işaretleyin).
 
 ---
 

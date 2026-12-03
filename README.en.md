@@ -56,6 +56,8 @@ No extra runtime, Rust, .NET, Python, or Store app is required. Just download th
   - Full Windows ([`src/`](src/)) and Android ([`android/src/`](android/src/com/budsswitcher/app/MainActivity.java)) source code is open in this repository; no telemetry or external network calls are made (HTTP API is strictly local LAN).
   - **VirusTotal Report (`BudsSwitcher-Windows-iPhone-Android.zip`):** [**0 / 67 Clean — View Report**](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
   - **SHA-256:** `713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382`
+- **If Windows SmartScreen Shows "Unknown Publisher":**
+  - Because this open-source app does not use a paid Microsoft Authenticode certificate, Windows may show *"Windows protected your PC / Unknown publisher"* on first launch. This is completely normal: click **More info → Run anyway** (or right-click the `.zip` / `.exe` → **Properties → Unblock**).
 
 ---
 
