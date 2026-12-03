@@ -8,6 +8,7 @@ pub struct AppConfig {
     pub hfp_enabled: bool,
     pub desktop_only: bool,
     pub liquid_glass: bool,
+    pub language: Option<String>,
     pub auth_token: String,
     pub http_port: u16,
 }
@@ -20,6 +21,7 @@ impl Default for AppConfig {
             hfp_enabled: false,
             desktop_only: true,
             liquid_glass: true,
+            language: None, // İlk açılışta Windows sistem dili otomatik algılanır
             auth_token: "buds-switcher-2026".to_string(),
             http_port: 18765,
         }
@@ -64,6 +66,9 @@ impl AppConfig {
                     "liquid_glass" => {
                         cfg.liquid_glass = val.eq_ignore_ascii_case("true") || val == "1"
                     }
+                    "language" if !val.is_empty() && !val.eq_ignore_ascii_case("auto") => {
+                        cfg.language = Some(val.to_string())
+                    }
                     "auth_token" if !val.is_empty() => cfg.auth_token = val.to_string(),
                     "http_port" => {
                         if let Ok(p) = val.parse::<u16>() {
@@ -85,7 +90,7 @@ impl AppConfig {
             None => return,
         };
         let mut out = String::new();
-        out.push_str("# Buds Switcher otomatik ayar dosyasi\n");
+        out.push_str("# Buds Switcher config\n");
         out.push_str(&format!(
             "headset_mac={}\n",
             self.headset_mac.as_deref().unwrap_or("")
@@ -97,6 +102,10 @@ impl AppConfig {
         out.push_str(&format!("hfp_enabled={}\n", self.hfp_enabled));
         out.push_str(&format!("desktop_only={}\n", self.desktop_only));
         out.push_str(&format!("liquid_glass={}\n", self.liquid_glass));
+        out.push_str(&format!(
+            "language={}\n",
+            self.language.as_deref().unwrap_or("auto")
+        ));
         out.push_str(&format!("auth_token={}\n", self.auth_token));
         out.push_str(&format!("http_port={}\n", self.http_port));
         let _ = fs::write(path, out);

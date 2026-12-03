@@ -9,6 +9,7 @@ use crate::a2dp_sink::A2dpSinkController;
 use crate::battery::DetailedBattery;
 use crate::bluetooth::{connect_buds, disconnect_buds, get_bt_status, toggle_buds};
 
+#[allow(dead_code)]
 pub fn detect_local_ip() -> String {
     if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
         if sock.connect("8.8.8.8:80").is_ok() {

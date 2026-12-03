@@ -23,7 +23,15 @@ jobs:
             ## 🇺🇸 English — Download Options
             - ⭐ **`BudsSwitcher-Windows-iPhone-Android.zip`** *(Main / Recommended)* — Full portable bundle (`BudsSwitcher.exe` + optional `BudsSwitcher-Android.apk` + guides).
             - **`BudsSwitcher-Windows-iPhone.zip`** — Portable package for Windows 10/11 + iPhone only (`BudsSwitcher.exe` + iPhone Virtual Multipoint & Shortcuts guide).
+            - **`BudsSwitcher.exe`** — Standalone Windows executable (also used by the built-in Auto-Updater).
             - **`BudsSwitcher-Android.apk`** — *(Optional)* Signed native Android companion app. You do **not** need to install any phone app to use Virtual Multipoint on Windows.
+
+            **What's New in v1.2.0:**
+            - Custom high-res SVG/ICO app & system tray icon
+            - Built-in GitHub Releases Auto-Updater (with one-click update in Settings)
+            - System language auto-detection + `Türkçe / English` switcher in Settings
+            - Clean exit on `×` close button (no lingering background process)
+            - `Liquid Glass` toggle moved into Settings & local IP hidden for cleaner UI
 
             **Security:** 100% Open Source · [VirusTotal 0/67 Clean](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
 
@@ -32,10 +40,19 @@ jobs:
             ## 🇹🇷 Türkçe — İndirme Seçenekleri
             - ⭐ **`BudsSwitcher-Windows-iPhone-Android.zip`** *(Ana Paket / Önerilen)* — Tam taşınabilir paket (`BudsSwitcher.exe` + isteğe bağlı `BudsSwitcher-Android.apk` + rehberler).
             - **`BudsSwitcher-Windows-iPhone.zip`** — Sadece Windows 10/11 + iPhone kullanıcıları için kurulumsuz paket (`BudsSwitcher.exe` + iPhone Sanal Multipoint & Kestirmeler rehberi).
+            - **`BudsSwitcher.exe`** — Tek başına taşınabilir Windows uygulaması (dahili Otomatik Güncelleyici tarafından da kullanılır).
             - **`BudsSwitcher-Android.apk`** — *(Tamamen opsiyonel)* PC'den uzaklaşırken telefondan tek dokunuşla geçiş yapmak isteyen Android kullanıcıları için imzalı eşlikçi uygulama. Sadece Sanal Multipoint kullanacaksanız telefona uygulama kurmanıza gerek yoktur.
+
+            **v1.2.0 Yenilikleri:**
+            - Yeni yüksek kaliteli SVG/ICO uygulama, sistem tepsisi ve Android ikonu
+            - Dahili otomatik güncelleme (GitHub Releases üzerinden tek tıkla güncelleme)
+            - Sistem dilini otomatik algılama + Ayarlar'da `Türkçe / English` dil seçimi
+            - `×` kapatma butonuna basınca görev yöneticisinde kalmadan tamamen kapanma
+            - `Liquid Glass` seçeneği Ayarlar menüsüne taşındı ve IP adresi kaldırıldı
 
             **Güvenlik & Açık Kaynak:** [VirusTotal 0 / 67 Temiz Raporu](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
           files: |
-            releases/BudsSwitcher-Windows-iPhone.zip
             releases/BudsSwitcher-Windows-iPhone-Android.zip
+            releases/BudsSwitcher-Windows-iPhone.zip
+            releases/BudsSwitcher.exe
             releases/BudsSwitcher-Android.apk

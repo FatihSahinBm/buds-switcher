@@ -4,7 +4,7 @@
 
 <br/>
 
-<img src="assets/buds.png" alt="Buds Switcher" width="110" style="border-radius: 24px;" />
+<img src="assets/app-icon.svg" alt="Buds Switcher" width="112" />
 
 # Buds Switcher
 
@@ -89,6 +89,8 @@ No extra runtime, Rust, .NET, Python, or Store app is required. Just download th
 - **Smart Fullscreen Auto-Hide & 0% CPU Deep Sleep**
   - Stays visible on the desktop even when **one or more small/medium windows** are open.
   - Smoothly fades and glides away only when a game/video enters **fullscreen** or a window is **maximized / covers ~80%+ of the screen**, then enters **0% CPU** kernel sleep (`MsgWaitForMultipleObjectsEx`).
+- **Built-in Auto-Updater & Bilingual UI (`v1.2.0`)**
+  Automatically opens in your Windows system language (**English / Türkçe**) with an instant switcher inside `⚙ Settings`. Checks GitHub Releases for updates with one-click self-update; clicking `×` cleanly exits the app with no lingering background process.
 - **Single-Instance Protection**
   Clicking `.exe` or the Android app multiple times never spawns duplicate instances — it smoothly wakes the existing HUD instead.
 - **Universal Device Support**
@@ -117,7 +119,7 @@ No extra runtime, Rust, .NET, Python, or Store app is required. Just download th
 ### 2. Android App (`BudsSwitcher-Android.apk` — Optional)
 1. Install `BudsSwitcher-Android.apk` on your Android phone and grant **Nearby Devices (Bluetooth)** permission.
 2. Select your headset — `L`, `R`, and `Case` battery levels appear automatically.
-3. Enter the `PC Ağ` IP address shown at the bottom of Windows HUD **`⚙ Settings`** *(Port: `18765`, Token: `buds-switcher-2026`)*.
+3. Enter your PC's local Wi-Fi IP (`ipconfig`) into the Android app *(Port: `18765`, Token: `buds-switcher-2026`)*.
 
 ### 3. iPhone Usage
 - **At your desk:** Use **Virtual Multipoint (`Ctrl + Alt + I`)** with zero setup on iOS.

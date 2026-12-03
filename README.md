@@ -4,7 +4,7 @@
 
 <br/>
 
-<img src="assets/buds.png" alt="Buds Switcher" width="110" style="border-radius: 24px;" />
+<img src="assets/app-icon.svg" alt="Buds Switcher" width="112" />
 
 # Buds Switcher
 
@@ -89,6 +89,8 @@ Hiçbir ek program, Rust, .NET, Python veya mağaza uygulaması kurmanıza gerek
 - **Akıllı Tam Ekran Gizleme & %0 CPU Derin Uyku**
   - Masaüstünde **bir veya birden fazla küçük/orta pencere açıkken HUD görünür kalır**.
   - Yalnızca bir oyun/video **tam ekran** açıldığında veya bir pencere **ekranı kapladığında (`Maximize` / %80+ ekran alanı)** yumuşak fade+glide animasyonuyla gizlenir ve `MsgWaitForMultipleObjectsEx` çekirdek beklemesinde **%0 CPU** derin uykuya geçer.
+- **Otomatik Güncelleme & Çoklu Dil Desteği (`v1.2.0`)**
+  Windows sistem dilini otomatik algılar (**Türkçe / English**) ve `⚙ Ayarlar` içinden anlık dil değiştirme sunar. Dahili GitHub Releases güncelleyici sayesinde yeni sürümler tek tıkla indirilir ve güncellenir; `×` kapatma butonu uygulamayı arka planda kalmadan tamamen sonlandırır.
 - **Tek Örnek (Single-Instance) Koruması**
   `.exe` veya Android uygulaması arka arkaya tıklansa bile ikinci örnek açılmaz; mevcut çalışan HUD yumuşakça uyandırılır.
 - **Evrensel Cihaz Desteği**
@@ -118,7 +120,7 @@ Hiçbir ek program, Rust, .NET, Python veya mağaza uygulaması kurmanıza gerek
 PC'den uzaklaşırken kulaklığı tek dokunuşla telefonunuza çekmek veya telefondan PC Sanal Multipoint'i yönetmek için:
 1. ZIP içindeki `BudsSwitcher-Android.apk` dosyasını Android telefonunuza kurun ve **Yakındaki Cihazlar (Bluetooth)** iznini verin.
 2. **Kulaklık Değiş** ile kulaklığınızı seçin — `Sol Tek (L)`, `Sağ Tek (R)` ve `Kutu (K)` şarjları otomatik görünür.
-3. Aynı Wi-Fi ağındayken Windows HUD **`⚙ Ayarlar`** altındaki `PC Ağ` IP adresini Android uygulamasına girin *(Port: `18765`, Token: `buds-switcher-2026`)*.
+3. Aynı Wi-Fi ağındayken bilgisayarınızın yerel IP adresini (`ipconfig`) Android uygulamasına girin *(Port: `18765`, Token: `buds-switcher-2026`)*.
 
 ### 3. iPhone Kullanımı
 - **PC Başındayken:** Hiçbir kestirme gerekmeden doğrudan **Sanal Multipoint (`Ctrl + Alt + I`)** kullanın.

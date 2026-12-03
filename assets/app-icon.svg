@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <clipPath id="squircle">
+      <rect x="24" y="24" width="464" height="464" rx="112" ry="112"/>
+    </clipPath>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E1815"/>
+      <stop offset="48%" stop-color="#0C0D10"/>
+      <stop offset="100%" stop-color="#1A120D"/>
+    </linearGradient>
+    <radialGradient id="glowTL" cx="12%" cy="12%" r="46%">
+      <stop offset="0%" stop-color="#FF8A2B" stop-opacity="0.92"/>
+      <stop offset="45%" stop-color="#E85D04" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowBR" cx="88%" cy="88%" r="48%">
+      <stop offset="0%" stop-color="#FF7A18" stop-opacity="0.88"/>
+      <stop offset="45%" stop-color="#D94E04" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glassSheen" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="caseBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="68%" stop-color="#E9ECF2"/>
+      <stop offset="100%" stop-color="#C6CCD6"/>
+    </linearGradient>
+    <linearGradient id="caseLid" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F7F8FB"/>
+      <stop offset="100%" stop-color="#D5DAE3"/>
+    </linearGradient>
+    <linearGradient id="budGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#CFD6E0"/>
+    </linearGradient>
+    <linearGradient id="orangeTrail" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF5400" stop-opacity="0.1"/>
+      <stop offset="55%" stop-color="#FF7B00"/>
+      <stop offset="100%" stop-color="#FFB703"/>
+    </linearGradient>
+    <linearGradient id="silverTrail" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#D9E0EA"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <linearGradient id="borderRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF9E44" stop-opacity="0.78"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FF7A18" stop-opacity="0.72"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <!-- Obsidian Glass Background -->
+    <rect x="24" y="24" width="464" height="464" fill="url(#bgGrad)"/>
+    <rect x="24" y="24" width="464" height="464" fill="url(#glowTL)"/>
+    <rect x="24" y="24" width="464" height="464" fill="url(#glowBR)"/>
+    <!-- Glossy diagonal reflection -->
+    <path d="M24,24 L370,24 C290,150 180,260 24,360 Z" fill="url(#glassSheen)"/>
+
+    <!-- Back orbital arc -->
+    <path d="M250,118 C342,96 420,136 426,188 C396,144 332,122 250,118 Z" fill="url(#orangeTrail)"/>
+
+    <!-- Open Earbuds Case Lid -->
+    <rect x="132" y="138" width="248" height="104" rx="44" fill="url(#caseLid)"/>
+    <ellipse cx="196" cy="192" rx="44" ry="30" fill="#B9C1CE" opacity="0.55"/>
+    <ellipse cx="316" cy="192" rx="44" ry="30" fill="#B9C1CE" opacity="0.55"/>
+
+    <!-- Left & Right Earbuds -->
+    <g>
+      <path d="M160,230 C160,188 186,174 214,182 C236,188 244,208 244,230 Z" fill="url(#budGrad)"/>
+      <ellipse cx="204" cy="198" rx="14" ry="6" transform="rotate(24 204 198)" fill="#181B20"/>
+      <circle cx="232" cy="216" r="5" fill="#181B20"/>
+
+      <path d="M352,230 C352,188 326,174 298,182 C276,188 268,208 268,230 Z" fill="url(#budGrad)"/>
+      <ellipse cx="308" cy="198" rx="14" ry="6" transform="rotate(-24 308 198)" fill="#181B20"/>
+      <circle cx="280" cy="216" r="5" fill="#181B20"/>
+    </g>
+
+    <!-- Charging Case Lower Body -->
+    <path d="M126,228 L386,228 L386,314 C386,356 354,384 312,384 L200,384 C158,384 126,356 126,314 Z" fill="url(#caseBody)"/>
+    <line x1="126" y1="229" x2="386" y2="229" stroke="#AEB6C4" stroke-width="2"/>
+    <!-- Glowing Orange Case LED -->
+    <circle cx="256" cy="268" r="7.5" fill="#FF7300" filter="url(#softGlow)"/>
+    <circle cx="256" cy="268" r="4.5" fill="#FF9E2C"/>
+
+    <!-- Front Orange Orbital Trail (Left -> Bottom) -->
+    <path d="M138,184 C72,222 68,298 158,334 C216,356 276,348 310,334 C254,344 192,334 152,308 C100,276 96,222 138,184 Z" fill="url(#orangeTrail)"/>
+
+    <!-- Front Silver-White Orbital Trail (Right -> Bottom-Left) -->
+    <path d="M424,208 C454,284 374,368 258,392 C216,401 180,398 156,392 C230,394 318,364 376,310 C414,274 426,240 424,208 Z" fill="url(#silverTrail)"/>
+
+    <!-- Glowing White Orbital Nodes -->
+    <circle cx="424" cy="192" r="11" fill="#FFFFFF" filter="url(#softGlow)"/>
+    <circle cx="152" cy="390" r="11" fill="#FFFFFF" filter="url(#softGlow)"/>
+  </g>
+
+  <!-- Crisp Rim Border -->
+  <rect x="25" y="25" width="462" height="462" rx="111" ry="111" fill="none" stroke="url(#borderRim)" stroke-width="3"/>
+</svg>

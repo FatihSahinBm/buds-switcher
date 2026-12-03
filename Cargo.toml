@@ -1,6 +1,6 @@
 [package]
 name = "buds-switcher"
-version = "0.1.0"
+version = "1.2.0"
 edition = "2021"
 description = "Windows ve iPhone arasında Redmi Buds 6 Active için Liquid Glass HUD destekli tek tuşla Bluetooth geçiş aracı"
 
@@ -31,8 +31,10 @@ features = [
     "Win32_Devices_Bluetooth",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_Properties",
+    "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_DataExchange",

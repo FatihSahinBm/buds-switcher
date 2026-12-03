@@ -8,16 +8,19 @@ mod config;
 mod desktop;
 mod http_server;
 mod hud;
+mod i18n;
 mod startup;
+mod updater;
 
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, AtomicU16};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
 use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
 };
+use tiny_skia::Pixmap;
 use tray_icon::menu::{
     CheckMenuItem, CheckMenuItemBuilder, Menu, MenuEvent, MenuItem, PredefinedMenuItem,
 };
@@ -35,42 +38,40 @@ use crate::config::AppConfig;
 use crate::desktop::DesktopEventHooks;
 use crate::http_server::start_http_server;
 use crate::hud::{HudController, HudShared, WM_APP_WAKE_HUD};
+use crate::i18n::Lang;
 use crate::startup::{is_startup_enabled, set_startup_enabled, to_wide_null};
+use crate::updater::AutoUpdater;
+
+static TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/tray-icon.png");
 
 fn build_tray_icon() -> Icon {
-    let width = 32u32;
-    let height = 32u32;
-    let mut rgba = vec![0u8; (width * height * 4) as usize];
-
-    let cx = 15.5f32;
-    let cy = 15.5f32;
-    let r_outer = 14.5f32;
-    let r_inner = 7.5f32;
-
-    for y in 0..height {
-        for x in 0..width {
-            let dx = x as f32 - cx;
-            let dy = y as f32 - cy;
-            let dist = (dx * dx + dy * dy).sqrt();
-            let idx = ((y * width + x) * 4) as usize;
-
-            if dist <= r_outer {
-                if dist <= r_inner && dist >= 4.0 {
-                    rgba[idx] = 255;
-                    rgba[idx + 1] = 255;
-                    rgba[idx + 2] = 255;
-                    rgba[idx + 3] = 255;
-                } else {
-                    rgba[idx] = 59;
-                    rgba[idx + 1] = 130;
-                    rgba[idx + 2] = 246;
-                    rgba[idx + 3] = 255;
-                }
+    if let Ok(pm) = Pixmap::decode_png(TRAY_ICON_PNG) {
+        let w = pm.width();
+        let h = pm.height();
+        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+        // tiny-skia premultiplied RGBA -> straight RGBA for tray_icon
+        for px in pm.data().chunks_exact(4) {
+            let a = px[3];
+            if a == 0 {
+                rgba.extend_from_slice(&[0, 0, 0, 0]);
+            } else if a == 255 {
+                rgba.extend_from_slice(px);
+            } else {
+                let af = a as f32 / 255.0;
+                rgba.push(((px[0] as f32 / af).min(255.0)) as u8);
+                rgba.push(((px[1] as f32 / af).min(255.0)) as u8);
+                rgba.push(((px[2] as f32 / af).min(255.0)) as u8);
+                rgba.push(a);
             }
+        }
+        if let Ok(icon) = Icon::from_rgba(rgba, w, h) {
+            return icon;
         }
     }
 
-    Icon::from_rgba(rgba, width, height).expect("Tepsi ikonu oluşturulamadı")
+    // Yedek ikon
+    let rgba = vec![255u8; 32 * 32 * 4];
+    Icon::from_rgba(rgba, 32, 32).expect("Tepsi ikonu oluşturulamadı")
 }
 
 fn pump_win32_messages() {
@@ -90,8 +91,7 @@ fn main() {
         return;
     }
 
-    // Tek örnek (Single-Instance) kilidi: Birden fazla kez tıklansa da ikinci örnek açılmaz,
-    // bunun yerine zaten çalışan HUD penceresi yumuşakça uyandırılır.
+    // Tek örnek (Single-Instance) kilidi
     let mutex_name = to_wide_null("Local\\BudsSwitcherSingleInstance_v1");
     let instance_mutex = unsafe {
         let h = CreateMutexW(null(), 1, mutex_name.as_ptr());
@@ -110,18 +110,23 @@ fn main() {
     };
 
     let cfg = AppConfig::load();
+    let lang = Lang::from_code(cfg.language.as_deref());
     let bt_lock = Arc::new(Mutex::new(()));
     let selected_mac = Arc::new(Mutex::new(cfg.headset_mac.clone()));
     let hfp_enabled = Arc::new(AtomicBool::new(cfg.hfp_enabled));
     let ui_refresh_flag = Arc::new(AtomicBool::new(false));
+    let quit_flag = Arc::new(AtomicBool::new(false));
     let active_port = Arc::new(AtomicU16::new(cfg.http_port));
     let shared_cfg = Arc::new(Mutex::new(cfg.clone()));
     let shared_battery = Arc::new(Mutex::new(DetailedBattery::default()));
 
-    // 1. Windows Bluetooth A2DP Sink (Android & iPhone Sanal Multipoint — Sıfır URL, Sıfır Kurulum)
+    // 1. Otomatik güncelleyici (GitHub Releases)
+    let updater = Arc::new(AutoUpdater::new(Arc::clone(&quit_flag)));
+
+    // 2. Windows Bluetooth A2DP Sink (Android & iPhone Sanal Multipoint)
     let sink = Arc::new(A2dpSinkController::spawn(cfg.sink_device_id.clone()));
 
-    // 2. İsteğe bağlı yerel HTTP sunucusu (Android APK / iPhone Kestirme uzaktan kontrolü için)
+    // 3. İsteğe bağlı yerel HTTP sunucusu
     start_http_server(
         Arc::clone(&bt_lock),
         Arc::clone(&selected_mac),
@@ -134,22 +139,23 @@ fn main() {
         cfg.auth_token.clone(),
     );
 
-    // 3. Pencere odak/boyut WinEvent kancaları (tam ekranda gizle, küçük pencerelerde görünür kal)
+    // 4. Pencere odak/boyut WinEvent kancaları
     let _desktop_hooks = DesktopEventHooks::install();
 
-    // 4. Üst-orta Liquid Glass Dynamic Island HUD penceresini oluştur
+    // 5. Üst-orta Liquid Glass Dynamic Island HUD
     let hud = HudController::create(HudShared {
         bt_lock: Arc::clone(&bt_lock),
         selected_mac: Arc::clone(&selected_mac),
         hfp_enabled: Arc::clone(&hfp_enabled),
         ui_refresh_flag: Arc::clone(&ui_refresh_flag),
+        quit_flag: Arc::clone(&quit_flag),
         sink: Arc::clone(&sink),
+        updater: Arc::clone(&updater),
         shared_battery: Arc::clone(&shared_battery),
         config: Arc::clone(&shared_cfg),
-        active_port: Arc::clone(&active_port),
     });
 
-    // 5. Global klavye kısayolları
+    // 6. Global klavye kısayolları
     let hotkey_manager = GlobalHotKeyManager::new().expect("GlobalHotKeyManager başlatılamadı");
     let toggle_bt_hotkey = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyB);
     let toggle_sink_hotkey = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyI);
@@ -158,29 +164,57 @@ fn main() {
     let _ = hotkey_manager.register(toggle_sink_hotkey);
     let _ = hotkey_manager.register(toggle_hud_hotkey);
 
-    // 6. Sistem tepsisi sağ tık menüsü
+    // 7. Sistem tepsisi sağ tık menüsü (Sistem diline göre)
     let tray_menu = Menu::new();
-    let toggle_panel_item = MenuItem::new("Paneli Göster / Gizle (Ctrl+Alt+H)", true, None);
+    let toggle_panel_item = MenuItem::new(
+        lang.t("Paneli Göster / Gizle (Ctrl+Alt+H)", "Show / Hide HUD (Ctrl+Alt+H)"),
+        true,
+        None,
+    );
     let desktop_only_item: CheckMenuItem = CheckMenuItemBuilder::new()
-        .text("Tam Ekranda Otomatik Gizle (Oyun / Büyük Pencere)")
+        .text(lang.t("Tam Ekranda Otomatik Gizle", "Auto-Hide in Fullscreen"))
         .enabled(true)
         .checked(cfg.desktop_only)
         .build();
     let multipoint_item: CheckMenuItem = CheckMenuItemBuilder::new()
-        .text("Telefon Sesi — Sanal Multipoint (Ctrl+Alt+I)")
+        .text(lang.t(
+            "Telefon Sesi — Sanal Multipoint (Ctrl+Alt+I)",
+            "Phone Audio — Virtual Multipoint (Ctrl+Alt+I)",
+        ))
         .enabled(true)
         .checked(false)
         .build();
-    let cycle_source_item = MenuItem::new("Telefon Kaynağını Değiştir (Android / iPhone)", true, None);
-    let cycle_headset_item = MenuItem::new("Bluetooth Kulaklığı Değiştir", true, None);
-    let connect_item = MenuItem::new("Kulaklığa Bağlan (Ctrl+Alt+B)", true, None);
-    let disconnect_item = MenuItem::new("Kulaklık Bağlantısını Kes", true, None);
+    let cycle_source_item = MenuItem::new(
+        lang.t("Telefon Kaynağını Değiştir", "Switch Phone Source"),
+        true,
+        None,
+    );
+    let cycle_headset_item = MenuItem::new(
+        lang.t("Bluetooth Kulaklığı Değiştir", "Switch Bluetooth Headset"),
+        true,
+        None,
+    );
+    let connect_item = MenuItem::new(
+        lang.t("Kulaklığa Bağlan (Ctrl+Alt+B)", "Connect Headset (Ctrl+Alt+B)"),
+        true,
+        None,
+    );
+    let disconnect_item = MenuItem::new(
+        lang.t("Kulaklık Bağlantısını Kes", "Disconnect Headset"),
+        true,
+        None,
+    );
     let startup_item: CheckMenuItem = CheckMenuItemBuilder::new()
-        .text("Windows ile Başlat")
+        .text(lang.t("Windows ile Başlat", "Start with Windows"))
         .enabled(true)
         .checked(is_startup_enabled())
         .build();
-    let quit_item = MenuItem::new("Çıkış", true, None);
+    let update_item = MenuItem::new(
+        lang.t("Güncelleme Kontrol Et", "Check for Updates"),
+        true,
+        None,
+    );
+    let quit_item = MenuItem::new(lang.t("Çıkış", "Quit"), true, None);
 
     let _ = tray_menu.append_items(&[
         &toggle_panel_item,
@@ -194,13 +228,14 @@ fn main() {
         &disconnect_item,
         &PredefinedMenuItem::separator(),
         &startup_item,
+        &update_item,
         &PredefinedMenuItem::separator(),
         &quit_item,
     ]);
 
     let _tray_icon = TrayIconBuilder::new()
         .with_menu(Box::new(tray_menu))
-        .with_tooltip("Buds Switcher • Sanal Multipoint HUD (Ctrl+Alt+I / B)")
+        .with_tooltip("Buds Switcher (Ctrl+Alt+B / Ctrl+Alt+I)")
         .with_icon(build_tray_icon())
         .build()
         .expect("Sistem tepsisi ikonu oluşturulamadı");
@@ -209,7 +244,7 @@ fn main() {
     let menu_rx = MenuEvent::receiver();
     let tray_rx = TrayIconEvent::receiver();
 
-    // 7. Olay güdümlü, sıfır-CPU ana döngü (MsgWaitForMultipleObjectsEx)
+    // 8. Olay güdümlü, sıfır-CPU ana döngü
     loop {
         pump_win32_messages();
 
@@ -289,18 +324,25 @@ fn main() {
                         h.sync_startup_state(next_state);
                     }
                 }
+            } else if event.id == update_item.id() {
+                updater.check_now();
             } else if event.id == quit_item.id() {
-                sink.shutdown();
-                if let Some(ref h) = hud {
-                    h.destroy();
-                }
-                if !instance_mutex.is_null() {
-                    unsafe {
-                        CloseHandle(instance_mutex);
-                    }
-                }
-                return;
+                quit_flag.store(true, Ordering::Release);
             }
+        }
+
+        // Çarpıya basıldıysa, menüden Çıkış seçildiyse veya güncelleme hazırlandıysa TAMAMEN KAPAN
+        if quit_flag.load(Ordering::Acquire) {
+            sink.shutdown();
+            if let Some(ref h) = hud {
+                h.destroy();
+            }
+            if !instance_mutex.is_null() {
+                unsafe {
+                    CloseHandle(instance_mutex);
+                }
+            }
+            std::process::exit(0);
         }
 
         let wait_ms = hud.as_ref().map(|h| h.next_wait_ms()).unwrap_or(2000);
