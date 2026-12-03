@@ -1,0 +1,24 @@
+name: Publish Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create GitHub Release with Portable ZIP
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Buds Switcher ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: |
+            releases/BudsSwitcher-Portable-Win-Android.zip
