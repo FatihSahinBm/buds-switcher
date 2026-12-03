@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod a2dp_sink;
+mod anc;
 mod audio;
 mod battery;
 mod bluetooth;
@@ -9,6 +10,7 @@ mod desktop;
 mod http_server;
 mod hud;
 mod i18n;
+mod media;
 mod startup;
 mod updater;
 
@@ -39,6 +41,7 @@ use crate::desktop::DesktopEventHooks;
 use crate::http_server::start_http_server;
 use crate::hud::{HudController, HudShared, WM_APP_WAKE_HUD};
 use crate::i18n::Lang;
+use crate::media::MediaController;
 use crate::startup::{is_startup_enabled, set_startup_enabled, to_wide_null};
 use crate::updater::AutoUpdater;
 
@@ -126,6 +129,9 @@ fn main() {
     // 2. Windows Bluetooth A2DP Sink (Android & iPhone Sanal Multipoint)
     let sink = Arc::new(A2dpSinkController::spawn(cfg.sink_device_id.clone()));
 
+    // 2b. Windows SMTC Canlı Medya Kontrolü (Spotify / YouTube / Chrome)
+    let media = Arc::new(MediaController::spawn());
+
     // 3. İsteğe bağlı yerel HTTP sunucusu
     start_http_server(
         Arc::clone(&bt_lock),
@@ -150,6 +156,7 @@ fn main() {
         ui_refresh_flag: Arc::clone(&ui_refresh_flag),
         quit_flag: Arc::clone(&quit_flag),
         sink: Arc::clone(&sink),
+        media: Arc::clone(&media),
         updater: Arc::clone(&updater),
         shared_battery: Arc::clone(&shared_battery),
         config: Arc::clone(&shared_cfg),
@@ -334,6 +341,7 @@ fn main() {
         // Çarpıya basıldıysa, menüden Çıkış seçildiyse veya güncelleme hazırlandıysa TAMAMEN KAPAN
         if quit_flag.load(Ordering::Acquire) {
             sink.shutdown();
+            media.shutdown();
             if let Some(ref h) = hud {
                 h.destroy();
             }

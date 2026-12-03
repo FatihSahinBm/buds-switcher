@@ -17,7 +17,7 @@ Manage Bluetooth earbuds without hardware multipoint (Redmi Buds 6 Active, AirPo
 [![iPhone](https://img.shields.io/badge/iPhone-A2DP%20Sink%20%26%20Shortcuts-000000?style=for-the-badge&logo=apple&logoColor=white)](#iphone-usage)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-DEA584?style=for-the-badge&logo=rust&logoColor=black)](Cargo.toml)
 [![VirusTotal](https://img.shields.io/badge/VirusTotal-0%2F67%20Clean-10B981?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
-[![Portable](https://img.shields.io/badge/Portable-~1.4%20MB%20Single%20EXE-2563EB?style=for-the-badge)](#download--installation-releases)
+[![Portable](https://img.shields.io/badge/Portable-~1.7%20MB%20Single%20EXE-2563EB?style=for-the-badge)](#download--installation-releases)
 
 <br/>
 
@@ -42,9 +42,9 @@ No extra runtime, Rust, .NET, Python, or Store app is required. Just download th
 
 | Download File | Platform | Size | Description |
 | :--- | :--- | :---: | :--- |
-| ⭐ **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~793 KB | **Main Package (Recommended):** Portable `BudsSwitcher.exe` + optional `BudsSwitcher-Android.apk` + guides. |
-| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~745 KB | Windows `.exe` + iPhone Virtual Multipoint & Apple Shortcuts guide only. |
-| **[`BudsSwitcher-Android.apk`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)** | Android 8.0 – 15 | ~53 KB | *(Optional)* Signed native Android companion app for one-tap switching & L/R/Case battery. |
+| ⭐ **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~988 KB | **Main Package (Recommended):** Portable `BudsSwitcher.exe` + optional `BudsSwitcher-Android.apk` + guides. |
+| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~912 KB | Windows `.exe` + iPhone Virtual Multipoint & Apple Shortcuts guide only. |
+| **[`BudsSwitcher-Android.apk`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)** | Android 8.0 – 15 | ~80 KB | *(Optional)* Signed native Android companion app for one-tap switching & L/R/Case battery. |
 
 ### Do I Need to Install the Phone App (APK)? Is It Safe?
 
@@ -86,12 +86,22 @@ No extra runtime, Rust, .NET, Python, or Store app is required. Just download th
   Uses Windows' built-in WinRT `AudioPlaybackConnection` API to stream audio from your paired **Android or iPhone** directly into Windows and mix it into your headset. Hear phone audio (Reels, YouTube, WhatsApp voice notes, notifications) **at the same time** as PC games (CS2, Valorant, etc.) and Discord.
 - **Left (`L`), Right (`R`), and Case (`K`) Battery Levels**
   Passive BLE scanning on both Windows and Android reads individual Left, Right, and Charging Case percentages (+ charging state) via **Google Fast Pair (`0xFE2C`)**, **Apple AirPods/Beats (`0x004C`)**, **Xiaomi (`0x038F`)**, and OS battery metadata.
+- **Live Media Controls & Equalizer (Spotify / YouTube / Chrome — Windows SMTC)**
+  Displays an animated equalizer, track/artist title, and one-click **Previous / Play-Pause / Next** controls right on the HUD and collapsed mini pill, automatically hiding when no media is active.
+- **Real Mic Mute & Collapsed Slashed-Mic Indicator**
+  The HUD mic button directly toggles Windows default microphone mute (WASAPI). Even when collapsed into the mini pill, a red slashed-mic indicator lights up whenever your mic is muted.
+- **Game-Safe 4s Auto-Popup & 20% Low-Battery Alert**
+  Automatically pops up for 4 seconds on headset connect or when battery drops to 20% or below — never interrupts fullscreen games or apps.
+- **ANC / Transparency Control (Supported Models)**
+  Switch between **ANC ↔ Transparency ↔ Off** directly from Settings on supported headsets (AirPods Pro/Max/4 ANC, Galaxy Buds Pro/2/3/FE, Sony WF/WH-1000XM, Soundcore, Redmi/Xiaomi Buds Pro); automatically hidden on unsupported models.
+- **Multi-Monitor Support, Fast Audio Output Switcher & Brand-Aware Icons**
+  Choose which monitor hosts the HUD, switch **Headset ↔ Speakers** with one click, and see automatic brand/type icons (AirPods, Galaxy Buds, Redmi Buds, Over-Ear, etc.).
 - **Direct Win32 Bluetooth Control & Stereo Quality Protection**
-  Manages A2DP and HFP profiles via `BluetoothSetServiceState` with zero external tools. Default **A2DP-only** mode prevents Windows from dropping audio quality into low-bitrate Hands-Free mono mode.
+  Manages **Music Mode** (high-quality stereo) and **Call Mode** via native `BluetoothSetServiceState` with zero external tools.
 - **Smart Fullscreen Auto-Hide & 0% CPU Deep Sleep**
   - Stays visible on the desktop even when **one or more small/medium windows** are open.
   - Smoothly fades and glides away only when a game/video enters **fullscreen** or a window is **maximized / covers ~80%+ of the screen**, then enters **0% CPU** kernel sleep (`MsgWaitForMultipleObjectsEx`).
-- **Built-in Auto-Updater & Bilingual UI (`v1.2.0`)**
+- **Built-in Auto-Updater & Bilingual UI (`v1.3.0`)**
   Automatically opens in your Windows system language (**English / Türkçe**) with an instant switcher inside `⚙ Settings`. Checks GitHub Releases for updates with one-click self-update; clicking `×` cleanly exits the app with no lingering background process.
 - **Single-Instance Protection**
   Clicking `.exe` or the Android app multiple times never spawns duplicate instances — it smoothly wakes the existing HUD instead.

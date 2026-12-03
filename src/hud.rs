@@ -36,6 +36,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::a2dp_sink::{A2dpSinkController, SinkStateSnapshot};
+use crate::anc::{self, AncMode};
 use crate::audio;
 use crate::battery::{BleBatteryWatcher, DetailedBattery};
 use crate::bluetooth::{
@@ -43,8 +44,11 @@ use crate::bluetooth::{
     toggle_buds, BtStatus,
 };
 use crate::config::AppConfig;
-use crate::desktop::{should_show_hud_in_smart_mode, DesktopEventHooks};
+use crate::desktop::{
+    is_fullscreen_or_game_active, list_monitors, should_show_hud_in_smart_mode, DesktopEventHooks,
+};
 use crate::i18n::Lang;
+use crate::media::{MediaController, MediaSnapshot};
 use crate::startup::{is_startup_enabled, set_startup_enabled, to_wide_null};
 use crate::updater::{AutoUpdater, UpdateState, APP_VERSION};
 
@@ -57,40 +61,44 @@ static BUDS_PNG: &[u8] = include_bytes!("../assets/buds.png");
 const PAD_X: f32 = 16.0;
 const PAD_TOP: f32 = 8.0;
 const NOTCH_H: f32 = 16.0;
-const CARD_W: f32 = 524.0;
-const CARD_BASE_H: f32 = 104.0;
-const SETTINGS_EXTRA_H: f32 = 296.0;
+const CARD_W: f32 = 548.0;
+const CARD_BASE_H: f32 = 106.0;
+const MEDIA_STRIP_H: f32 = 40.0;
+const ANC_ROW_H: f32 = 34.0;
+const SETTINGS_EXTRA_H: f32 = 368.0;
 const PAD_BOTTOM: f32 = 18.0;
 
-const CANVAS_W: f32 = CARD_W + PAD_X * 2.0; // 556
-const CANVAS_H: f32 = PAD_TOP + NOTCH_H + CARD_BASE_H + SETTINGS_EXTRA_H + PAD_BOTTOM; // 442
+const CANVAS_W: f32 = CARD_W + PAD_X * 2.0; // 580
+const CANVAS_H: f32 =
+    PAD_TOP + NOTCH_H + CARD_BASE_H + MEDIA_STRIP_H + SETTINGS_EXTRA_H + ANC_ROW_H + PAD_BOTTOM;
 
 const CARD_X: f32 = PAD_X;
 const CARD_Y: f32 = PAD_TOP + NOTCH_H; // 24.0
 const CARD_R: f32 = 26.0;
 
-const COLLAPSED_W: f32 = 228.0;
-const COLLAPSED_H: f32 = 34.0;
+const COLLAPSED_W: f32 = 248.0;
+const COLLAPSED_W_MEDIA: f32 = 308.0;
+const COLLAPSED_H: f32 = 36.0;
 
 // Kontrol bölgeleri (kart içi koordinatlar: CARD_X, CARD_Y ofseti eklenir)
-const SLIDER_X1: f32 = CARD_X + 304.0;
-const SLIDER_X2: f32 = CARD_X + 404.0;
+const SLIDER_X1: f32 = CARD_X + 322.0;
+const SLIDER_X2: f32 = CARD_X + 422.0;
 const SLIDER_Y: f32 = CARD_Y + 33.0;
 
-const SPEAKER_CX: f32 = CARD_X + 284.0;
+const SPEAKER_CX: f32 = CARD_X + 302.0;
 const SPEAKER_CY: f32 = CARD_Y + 33.0;
 
-const BTN1_CX: f32 = CARD_X + 308.0; // Bluetooth Bağlan / Kes
-const BTN2_CX: f32 = CARD_X + 358.0; // Telefon Sesi (Sanal Multipoint / A2DP Sink)
-const BTN3_CX: f32 = CARD_X + 408.0; // HFP Mikrofon Modu
-const BTNS_CY: f32 = CARD_Y + 69.0;
+const BTN1_CX: f32 = CARD_X + 326.0; // Bluetooth Bağlan / Kes
+const BTN2_CX: f32 = CARD_X + 378.0; // Telefon Sesi (Sanal Multipoint / A2DP Sink)
+const BTN3_CX: f32 = CARD_X + 430.0; // Gerçek Mikrofon Sustur / Aç
+const BTNS_CY: f32 = CARD_Y + 70.0;
 const BTN_R: f32 = 17.5;
 
-const CLOSE_CX: f32 = CARD_X + 490.0;
+const CLOSE_CX: f32 = CARD_X + 512.0;
 const CLOSE_CY: f32 = CARD_Y + 30.0;
 
-const GEAR_CX: f32 = CARD_X + 490.0;
-const GEAR_CY: f32 = CARD_Y + 69.0;
+const GEAR_CX: f32 = CARD_X + 512.0;
+const GEAR_CY: f32 = CARD_Y + 70.0;
 const GEAR_R: f32 = 15.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,14 +116,22 @@ enum HitZone {
     CycleHeadset,
     SinkCycleSource,
     SinkToggle,
+    CycleAudioOutput,
+    AncOn,
+    AncTransparency,
+    AncOff,
     GlassToggle,
     DesktopOnlyToggle,
     StartupToggle,
+    CycleMonitor,
     ProfileA2dp,
     ProfileHfp,
     LangTr,
     LangEn,
     UpdateAction,
+    MediaPrev,
+    MediaPlayPause,
+    MediaNext,
     CardBody,
 }
 
@@ -126,6 +142,7 @@ pub struct HudShared {
     pub ui_refresh_flag: Arc<AtomicBool>,
     pub quit_flag: Arc<AtomicBool>,
     pub sink: Arc<A2dpSinkController>,
+    pub media: Arc<MediaController>,
     pub updater: Arc<AutoUpdater>,
     pub shared_battery: Arc<Mutex<DetailedBattery>>,
     pub config: Arc<Mutex<AppConfig>>,
@@ -155,8 +172,10 @@ struct HudState {
     manual_peek: bool,
     last_desktop_check: Instant,
 
-    // Görünüm, dil ve animasyonlar
+    // Görünüm, dil, monitör ve animasyonlar
     lang: Lang,
+    monitor_index: usize,
+    monitor_count: usize,
     liquid_glass: bool,
     glass_anim: f32,
     collapsed: bool,
@@ -166,14 +185,26 @@ struct HudState {
     startup_enabled: bool,
     startup_anim: f32,
 
+    // Bağlanınca 4 sn otomatik pop-up & düşük pil (%20) uyarısı (oyunda tetiklenmez)
+    prev_connected: bool,
+    auto_popup_until: Option<Instant>,
+    auto_popup_restore_collapsed: bool,
+    low_bat_alerted: bool,
+
     // Canlı Bluetooth, Sol/Sağ/Kutu pil, Sanal Multipoint, güncelleme ve ses durumu
     bt_status: BtStatus,
     detailed_bat: DetailedBattery,
     ble_watcher: BleBatteryWatcher,
     sink_snap: SinkStateSnapshot,
+    media_snap: MediaSnapshot,
+    media_bar_anim: f32,
+    eq_phase: f32,
     update_state: UpdateState,
     volume: f32,
     muted: bool,
+    mic_muted: bool,
+    anc_mode: AncMode,
+    output_name: String,
     busy_label: Option<String>,
     toast: Option<(String, Instant)>,
 
@@ -270,9 +301,20 @@ impl HudController {
 
             let win_w = (CANVAS_W * dpi_scale).ceil() as i32;
             let win_h = (CANVAS_H * dpi_scale).ceil() as i32;
-            let screen_w = GetSystemMetrics(SM_CXSCREEN);
-            let x = (screen_w - win_w) / 2;
-            let y = 2;
+            let cfg_init = shared.config.lock().unwrap().clone();
+            let monitors = list_monitors();
+            let mon_count = monitors.len().max(1);
+            let mon_idx = if monitors.is_empty() {
+                0
+            } else {
+                cfg_init.monitor_index.min(monitors.len() - 1)
+            };
+            let (x, y) = if let Some(m) = monitors.get(mon_idx) {
+                (m.work_left + (m.work_width - win_w) / 2, m.work_top + 2)
+            } else {
+                let screen_w = GetSystemMetrics(SM_CXSCREEN);
+                ((screen_w - win_w) / 2, 2)
+            };
 
             let title = to_wide_null("Redmi Buds 6 Active HUD");
             let hwnd = CreateWindowExW(
@@ -333,6 +375,8 @@ impl HudController {
             };
             let initial_lang = Lang::from_code(cfg_snap.language.as_deref());
             let initial_upd = shared.updater.state();
+            let initial_media = shared.media.snapshot();
+            shared.media.set_active(initial_can_show);
 
             let state = Box::new(HudState {
                 hwnd,
@@ -350,6 +394,8 @@ impl HudController {
                 manual_peek: false,
                 last_desktop_check: Instant::now(),
                 lang: initial_lang,
+                monitor_index: mon_idx,
+                monitor_count: mon_count,
                 liquid_glass: cfg_snap.liquid_glass,
                 glass_anim: if cfg_snap.liquid_glass { 1.0 } else { 0.0 },
                 collapsed: false,
@@ -358,13 +404,23 @@ impl HudController {
                 settings_anim: 0.0,
                 startup_enabled: startup_on,
                 startup_anim: if startup_on { 1.0 } else { 0.0 },
+                prev_connected: initial_bt.connected,
+                auto_popup_until: None,
+                auto_popup_restore_collapsed: false,
+                low_bat_alerted: false,
                 bt_status: initial_bt,
                 detailed_bat: initial_det,
                 ble_watcher,
                 sink_snap: initial_sink,
+                media_snap: initial_media.clone(),
+                media_bar_anim: if initial_media.has_session { 1.0 } else { 0.0 },
+                eq_phase: 0.0,
                 update_state: initial_upd,
                 volume: initial_audio.volume,
                 muted: initial_audio.muted,
+                mic_muted: audio::get_mic_muted().unwrap_or(false),
+                anc_mode: AncMode::Off,
+                output_name: audio::get_default_output_name().unwrap_or_default(),
                 busy_label: None,
                 toast: None,
                 async_res: Arc::new(Mutex::new(AsyncResult {
@@ -415,6 +471,8 @@ impl HudController {
                 2000 // Tamamen gizliyken derin uyku (WinEvent / hotkey anında uyandırır)
             } else if st.is_animating || st.dragging_slider || st.dragging_window {
                 12 // Yumuşak animasyon / sürükleme sırasında yüksek akıcılık
+            } else if st.media_snap.has_session && st.media_snap.is_playing {
+                55 // Canlı medya equalizer animasyonu (~18 FPS, çok düşük CPU)
             } else {
                 300 // Masaüstünde beklemede düşük kaynak kullanımı
             }
@@ -557,9 +615,16 @@ impl HudState {
                 self.volume = a.volume;
                 self.muted = a.muted;
             }
+            if let Some(mm) = audio::get_mic_muted() {
+                self.mic_muted = mm;
+            }
+            if let Some(out) = audio::get_default_output_name() {
+                self.output_name = out;
+            }
             self.last_vol_poll = Instant::now();
             self.last_bt_poll = Instant::now();
             self.ble_watcher.set_active(true);
+            self.shared.media.set_active(true);
             self.spawn_bg_poll();
 
             self.hwnd_shown = true;
@@ -601,6 +666,7 @@ impl HudState {
         self.is_animating = false;
         self.dirty = false;
         self.ble_watcher.set_active(false);
+        self.shared.media.set_active(false);
         unsafe {
             ShowWindow(self.hwnd, SW_HIDE);
         }
@@ -628,20 +694,126 @@ impl HudState {
 
     fn center_at_top(&mut self) {
         unsafe {
+            let monitors = list_monitors();
+            self.monitor_count = monitors.len().max(1);
+            if !monitors.is_empty() && self.monitor_index >= monitors.len() {
+                self.monitor_index = 0;
+            }
             let win_w = (CANVAS_W * self.dpi_scale).ceil() as i32;
-            let screen_w = GetSystemMetrics(SM_CXSCREEN);
-            let x = (screen_w - win_w) / 2;
-            self.base_pos = (x, 2);
+            let (x, y) = if let Some(m) = monitors.get(self.monitor_index) {
+                (m.work_left + (m.work_width - win_w) / 2, m.work_top + 2)
+            } else {
+                let screen_w = GetSystemMetrics(SM_CXSCREEN);
+                ((screen_w - win_w) / 2, 2)
+            };
+            self.base_pos = (x, y);
             SetWindowPos(
                 self.hwnd,
                 HWND_TOPMOST,
                 x,
-                2,
+                y,
                 0,
                 0,
                 SWP_NOSIZE | SWP_NOACTIVATE,
             );
+            // Farklı DPI'lı monitöre geçildiyse ölçeği tazele
+            let win_dpi = GetDpiForWindow(self.hwnd);
+            if win_dpi >= 96 {
+                let new_scale = win_dpi as f32 / 96.0;
+                if (new_scale - self.dpi_scale).abs() > 0.01 {
+                    self.dpi_scale = new_scale;
+                    let new_w = (CANVAS_W * self.dpi_scale).ceil() as i32;
+                    let new_h = (CANVAS_H * self.dpi_scale).ceil() as i32;
+                    if let Some(m) = monitors.get(self.monitor_index) {
+                        let nx = m.work_left + (m.work_width - new_w) / 2;
+                        self.base_pos = (nx, m.work_top + 2);
+                        SetWindowPos(
+                            self.hwnd,
+                            HWND_TOPMOST,
+                            nx,
+                            m.work_top + 2,
+                            new_w,
+                            new_h,
+                            SWP_NOACTIVATE,
+                        );
+                    }
+                }
+            }
+            self.dirty = true;
         }
+    }
+
+    fn cycle_monitor(&mut self) {
+        let monitors = list_monitors();
+        self.monitor_count = monitors.len().max(1);
+        if monitors.len() <= 1 {
+            self.monitor_index = 0;
+            self.center_at_top();
+            self.set_toast(
+                self.lang
+                    .t("Tek monitör algılandı", "Single display detected")
+                    .to_string(),
+            );
+            return;
+        }
+        self.monitor_index = (self.monitor_index + 1) % monitors.len();
+        self.center_at_top();
+        self.save_config();
+        let num = self.monitor_index + 1;
+        let msg = if monitors[self.monitor_index].is_primary {
+            format!(
+                "{} {num} ({})",
+                self.lang.t("Monitör", "Display"),
+                self.lang.t("Ana", "Primary")
+            )
+        } else {
+            format!("{} {num}", self.lang.t("Monitör", "Display"))
+        };
+        self.set_toast(msg);
+    }
+
+    /// Oyun veya tam ekran uygulama aktif değilse 4 sn otomatik pop-up başlatır.
+    fn trigger_auto_popup(&mut self, msg: String, duration_secs: u64) {
+        if is_fullscreen_or_game_active(self.hwnd) {
+            return;
+        }
+        if self.desktop_only && !should_show_hud_in_smart_mode(self.hwnd) {
+            return;
+        }
+        let now = Instant::now();
+        if self.collapsed {
+            self.auto_popup_restore_collapsed = true;
+            self.collapsed = false;
+        }
+        self.want_visible = true;
+        self.user_dismissed = false;
+        self.wake_and_show();
+        self.toast = Some((msg, now + Duration::from_secs(duration_secs)));
+        self.auto_popup_until = Some(now + Duration::from_secs(duration_secs));
+        self.dirty = true;
+    }
+
+    /// Kulaklıklardan şarjda olmayan en düşük pil yüzdesini döndürür.
+    fn lowest_active_earbud_battery(&self) -> Option<u8> {
+        let mut min_pct: Option<u8> = None;
+        for (opt, charging) in [
+            (self.detailed_bat.left, self.detailed_bat.left_charging),
+            (self.detailed_bat.right, self.detailed_bat.right_charging),
+        ] {
+            if let Some(p) = opt {
+                if !charging && (1..=100).contains(&p) {
+                    min_pct = Some(min_pct.map_or(p, |cur| cur.min(p)));
+                }
+            }
+        }
+        if min_pct.is_none() {
+            if let Some(p) = self.detailed_bat.single {
+                if (1..=100).contains(&p) {
+                    min_pct = Some(p);
+                }
+            }
+        }
+        min_pct
     }
 
     fn set_toast(&mut self, msg: String) {
@@ -656,6 +828,7 @@ impl HudState {
             cfg.hfp_enabled = self.shared.hfp_enabled.load(Ordering::Relaxed);
             cfg.desktop_only = self.desktop_only;
             cfg.liquid_glass = self.liquid_glass;
+            cfg.monitor_index = self.monitor_index;
             cfg.language = Some(self.lang.code().to_string());
             cfg.save();
         }
@@ -701,9 +874,13 @@ impl HudState {
             }
             BtAction::ApplyHfp(en) => {
                 if en {
-                    "HFP açılıyor...".to_string()
+                    self.lang
+                        .t("Arama Modu açılıyor...", "Switching to Call Mode...")
+                        .to_string()
                 } else {
-                    "A2DP moduna geçiliyor...".to_string()
+                    self.lang
+                        .t("Müzik Modu açılıyor...", "Switching to Music Mode...")
+                        .to_string()
                 }
             }
         });
@@ -775,9 +952,12 @@ impl HudState {
         }
 
         // 2. Arka plan BT görevi tamamlandıysa sonucu al
+        let mut newly_connected_popup: Option<String> = None;
         if let Ok(mut guard) = self.async_res.lock() {
             if guard.done {
                 if let Some(st) = guard.status.take() {
+                    let newly_connected = st.connected && !self.prev_connected;
+                    let newly_disconnected = !st.connected && self.prev_connected;
                     if st.connected != self.bt_status.connected
                         || st.battery != self.bt_status.battery
                         || st.found != self.bt_status.found
@@ -785,6 +965,17 @@ impl HudState {
                     {
                         self.bt_status = st;
                         self.dirty = true;
+                    }
+                    self.prev_connected = self.bt_status.connected;
+                    if newly_disconnected {
+                        self.low_bat_alerted = false;
+                    }
+                    if newly_connected && self.busy_label.is_none() {
+                        newly_connected_popup = Some(format!(
+                            "{} {}",
+                            truncate_chars(&self.bt_status.name, 18),
+                            self.lang.t("bağlandı", "connected")
+                        ));
                     }
                 }
                 if let Some(t) = guard.toast.take() {
@@ -799,6 +990,9 @@ impl HudState {
                 }
                 guard.done = false;
             }
+        }
+        if let Some(msg) = newly_connected_popup {
+            self.trigger_auto_popup(msg, 4);
         }
 
         // 2b. Sanal Multipoint (A2DP Sink) durum değiştiyse senkronize et
@@ -839,6 +1033,47 @@ impl HudState {
             self.dirty = true;
         }
 
+        // Düşük pil (%20 ve altı) nazik uyarısı — tam ekran oyundayken kesinlikle tetiklenmez
+        if self.bt_status.connected {
+            if let Some(low_pct) = self.lowest_active_earbud_battery() {
+                if low_pct <= 20 && !self.low_bat_alerted {
+                    if !is_fullscreen_or_game_active(self.hwnd)
+                        && (!self.desktop_only || should_show_hud_in_smart_mode(self.hwnd))
+                    {
+                        self.low_bat_alerted = true;
+                        let msg = match self.lang {
+                            Lang::Tr => format!("Düşük pil: %{low_pct} • Şarj etmeyi unutma"),
+                            Lang::En => format!("Low battery: {low_pct}% • Plug in soon"),
+                        };
+                        self.trigger_auto_popup(msg, 4);
+                    }
+                } else if low_pct >= 25 {
+                    self.low_bat_alerted = false;
+                }
+            }
+        }
+
+        // 4 saniyelik otomatik pop-up süresi bittiyse (kullanıcı dokunmuyorsa) geri küçült
+        if let Some(until) = self.auto_popup_until {
+            if now >= until {
+                if self.hover == HitZone::None
+                    && !self.settings_open
+                    && !self.dragging_slider
+                    && !self.dragging_window
+                {
+                    if self.auto_popup_restore_collapsed {
+                        self.collapsed = true;
+                    }
+                    self.auto_popup_until = None;
+                    self.auto_popup_restore_collapsed = false;
+                    self.dirty = true;
+                } else {
+                    self.auto_popup_until = None;
+                    self.auto_popup_restore_collapsed = false;
+                }
+            }
+        }
+
         // Güncelleme durumunu senkronize et
         let latest_upd = self.shared.updater.state();
         if latest_upd != self.update_state {
@@ -850,6 +1085,17 @@ impl HudState {
                 self.toast = Some((msg, now + Duration::from_secs(3)));
             }
             self.update_state = latest_upd;
+            self.dirty = true;
+        }
+
+        // Canlı medya (SMTC - Spotify / YouTube / Chrome) durumunu senkronize et
+        let latest_media = self.shared.media.snapshot();
+        if latest_media.version != self.media_snap.version {
+            self.media_snap = latest_media;
+            self.dirty = true;
+        }
+        if self.media_snap.has_session && self.media_snap.is_playing && self.want_visible {
+            self.eq_phase = (self.eq_phase + dt * 5.2) % std::f32::consts::TAU;
             self.dirty = true;
         }
 
@@ -872,6 +1118,20 @@ impl HudState {
                         self.volume = a.volume;
                         self.muted = a.muted;
                         self.dirty = true;
+                    }
+                }
+                if let Some(mm) = audio::get_mic_muted() {
+                    if mm != self.mic_muted {
+                        self.mic_muted = mm;
+                        self.dirty = true;
+                    }
+                }
+                if self.settings_open {
+                    if let Some(out) = audio::get_default_output_name() {
+                        if out != self.output_name {
+                            self.output_name = out;
+                            self.dirty = true;
+                        }
                     }
                 }
             }
@@ -928,6 +1188,12 @@ impl HudState {
             15.0,
             dt,
         );
+        animated |= step_anim_dt(
+            &mut self.media_bar_anim,
+            if self.media_snap.has_session { 1.0 } else { 0.0 },
+            13.0,
+            dt,
+        );
 
         // Kapanma animasyonu tamamlandıysa pencereyi tamamen gizleyip derin uykuya geç
         if !self.want_visible && self.vis_anim <= 0.004 {
@@ -946,12 +1212,71 @@ impl HudState {
         }
     }
 
+    fn collapsed_pill_w(&self) -> f32 {
+        if self.media_snap.has_session {
+            COLLAPSED_W_MEDIA
+        } else {
+            COLLAPSED_W
+        }
+    }
+
+    fn spawn_anc_action(&mut self, mode: AncMode) {
+        let name = self.bt_status.name.clone();
+        let mac = self.bt_status.mac.clone();
+        let lang = self.lang;
+        let async_res = Arc::clone(&self.async_res);
+        self.anc_mode = mode;
+        self.dirty = true;
+        thread::spawn(move || {
+            let msg = match anc::apply_anc_mode(&name, &mac, mode) {
+                Ok(()) => match mode {
+                    AncMode::Anc => lang.t("Gürültü Engelleme (ANC) açıldı", "ANC enabled"),
+                    AncMode::Transparency => lang.t("Şeffaf Mod açıldı", "Transparency enabled"),
+                    AncMode::Off => lang.t("Gürültü Kontrolü kapatıldı", "Noise Control off"),
+                },
+                Err(_) => lang.t(
+                    "ANC komutu gönderilemedi (cihaz meşgul/desteksiz)",
+                    "ANC command failed (device busy/unsupported)",
+                ),
+            };
+            if let Ok(mut guard) = async_res.lock() {
+                guard.toast = Some(msg.to_string());
+                guard.done = true;
+            }
+        });
+    }
+
+    fn anc_supported(&self) -> bool {
+        self.bt_status.connected && anc::detect_protocol(&self.bt_status.name).is_some()
+    }
+
+    fn anc_offset(&self) -> f32 {
+        if self.anc_supported() {
+            ANC_ROW_H
+        } else {
+            0.0
+        }
+    }
+
+    fn media_extra_h(&self) -> f32 {
+        MEDIA_STRIP_H * self.media_bar_anim
+    }
+
     fn hit_test(&self, lx: f32, ly: f32) -> HitZone {
         // Küçültülmüş mini kapsül modu
         if self.collapse_anim > 0.5 {
-            let px = (CANVAS_W - COLLAPSED_W) / 2.0;
+            let pw = self.collapsed_pill_w();
+            let px = (CANVAS_W - pw) / 2.0;
             let py = PAD_TOP;
-            if lx >= px && lx <= px + COLLAPSED_W && ly >= py && ly <= py + COLLAPSED_H {
+            if lx >= px && lx <= px + pw && ly >= py && ly <= py + COLLAPSED_H {
+                if self.media_snap.has_session {
+                    let vx = px + pw - 18.0;
+                    let pp_cx = if self.mic_muted { vx - 38.0 } else { vx - 20.0 };
+                    let pp_cy = py + COLLAPSED_H / 2.0;
+                    if dist(lx, ly, pp_cx, pp_cy) <= 11.5 {
+                        return HitZone::MediaPlayPause;
+                    }
+                }
                 return HitZone::CollapsedPill;
             }
             return HitZone::None;
@@ -963,7 +1288,9 @@ impl HudState {
             return HitZone::Notch;
         }
 
-        let card_h = CARD_BASE_H + SETTINGS_EXTRA_H * self.settings_anim;
+        let m_extra = self.media_extra_h();
+        let ao = self.anc_offset();
+        let card_h = CARD_BASE_H + m_extra + (SETTINGS_EXTRA_H + ao) * self.settings_anim;
         if lx < CARD_X || lx > CARD_X + CARD_W || ly < CARD_Y || ly > CARD_Y + card_h {
             return HitZone::None;
         }
@@ -999,9 +1326,26 @@ impl HudState {
             return HitZone::BtnHfp;
         }
 
+        // Canlı medya kontrol şeridi butonları (Spotify / YouTube / Chrome)
+        if self.media_bar_anim > 0.65 {
+            let m_cy = CARD_Y + CARD_BASE_H + MEDIA_STRIP_H / 2.0;
+            let prev_cx = CARD_X + CARD_W - 92.0;
+            let play_cx = CARD_X + CARD_W - 60.0;
+            let next_cx = CARD_X + CARD_W - 28.0;
+            if dist(lx, ly, prev_cx, m_cy) <= 13.0 {
+                return HitZone::MediaPrev;
+            }
+            if dist(lx, ly, play_cx, m_cy) <= 14.0 {
+                return HitZone::MediaPlayPause;
+            }
+            if dist(lx, ly, next_cx, m_cy) <= 13.0 {
+                return HitZone::MediaNext;
+            }
+        }
+
         // Ayarlar çekmecesi elemanları
         if self.settings_open && self.settings_anim > 0.7 {
-            let s_top = CARD_Y + CARD_BASE_H;
+            let s_top = CARD_Y + CARD_BASE_H + m_extra;
             let toggle_x = CARD_X + CARD_W - 22.0 - 44.0;
             let btn_l_x = CARD_X + CARD_W - 22.0 - 182.0;
             let btn_r_x = CARD_X + CARD_W - 22.0 - 88.0;
@@ -1021,27 +1365,55 @@ impl HudState {
                     return HitZone::SinkToggle;
                 }
             }
-            // Satır 3: Liquid Glass toggle
+            // Satır 3: Hızlı Ses Çıkışı Değiştirici (Kulaklık <-> Hoparlör)
             let r3_y = s_top + 81.0;
-            if lx >= toggle_x - 4.0 && lx <= toggle_x + 48.0 && ly >= r3_y - 4.0 && ly <= r3_y + 28.0
+            if ly >= r3_y && ly <= r3_y + 24.0 && lx >= btn_r_x - 20.0 && lx <= btn_r_x + 88.0 {
+                return HitZone::CycleAudioOutput;
+            }
+            // İsteğe bağlı Satır (yalnızca ANC destekleyen uyumlu kulaklıklarda görünür)
+            if self.anc_supported() {
+                let ra_y = s_top + 115.0;
+                if ly >= ra_y && ly <= ra_y + 24.0 {
+                    let b1 = btn_l_x;
+                    let b2 = btn_l_x + 62.0;
+                    let b3 = btn_l_x + 124.0;
+                    if lx >= b1 && lx <= b1 + 58.0 {
+                        return HitZone::AncOn;
+                    }
+                    if lx >= b2 && lx <= b2 + 58.0 {
+                        return HitZone::AncTransparency;
+                    }
+                    if lx >= b3 && lx <= b3 + 58.0 {
+                        return HitZone::AncOff;
+                    }
+                }
+            }
+            // Satır 4: Liquid Glass toggle
+            let r4_y = s_top + 115.0 + ao;
+            if lx >= toggle_x - 4.0 && lx <= toggle_x + 48.0 && ly >= r4_y - 4.0 && ly <= r4_y + 28.0
             {
                 return HitZone::GlassToggle;
             }
-            // Satır 4: Tam Ekranda Otomatik Gizle toggle
-            let r4_y = s_top + 115.0;
-            if lx >= toggle_x - 4.0 && lx <= toggle_x + 48.0 && ly >= r4_y - 4.0 && ly <= r4_y + 28.0
+            // Satır 5: Tam Ekranda Otomatik Gizle toggle
+            let r5_y = s_top + 149.0 + ao;
+            if lx >= toggle_x - 4.0 && lx <= toggle_x + 48.0 && ly >= r5_y - 4.0 && ly <= r5_y + 28.0
             {
                 return HitZone::DesktopOnlyToggle;
             }
-            // Satır 5: Windows ile Başlat toggle
-            let r5_y = s_top + 149.0;
-            if lx >= toggle_x - 4.0 && lx <= toggle_x + 48.0 && ly >= r5_y - 4.0 && ly <= r5_y + 28.0
+            // Satır 6: Windows ile Başlat toggle
+            let r6_y = s_top + 183.0 + ao;
+            if lx >= toggle_x - 4.0 && lx <= toggle_x + 48.0 && ly >= r6_y - 4.0 && ly <= r6_y + 28.0
             {
                 return HitZone::StartupToggle;
             }
-            // Satır 6: Ses Profili (Sadece A2DP | A2DP + HFP)
-            let r6_y = s_top + 183.0;
-            if ly >= r6_y && ly <= r6_y + 24.0 {
+            // Satır 7: Çoklu Monitör seçici
+            let r7_y = s_top + 217.0 + ao;
+            if ly >= r7_y && ly <= r7_y + 24.0 && lx >= btn_r_x - 36.0 && lx <= btn_r_x + 88.0 {
+                return HitZone::CycleMonitor;
+            }
+            // Satır 8: Ses Profili (Müzik Modu | Arama Modu)
+            let r8_y = s_top + 251.0 + ao;
+            if ly >= r8_y && ly <= r8_y + 24.0 {
                 if lx >= btn_l_x && lx <= btn_l_x + 88.0 {
                     return HitZone::ProfileA2dp;
                 }
@@ -1049,9 +1421,9 @@ impl HudState {
                     return HitZone::ProfileHfp;
                 }
             }
-            // Satır 7: Dil / Language (Türkçe | English)
-            let r7_y = s_top + 217.0;
-            if ly >= r7_y && ly <= r7_y + 24.0 {
+            // Satır 9: Dil / Language (Türkçe | English)
+            let r9_y = s_top + 285.0 + ao;
+            if ly >= r9_y && ly <= r9_y + 24.0 {
                 if lx >= btn_l_x && lx <= btn_l_x + 88.0 {
                     return HitZone::LangTr;
                 }
@@ -1059,9 +1431,9 @@ impl HudState {
                     return HitZone::LangEn;
                 }
             }
-            // Satır 8: Güncelleme (Kontrol Et / Güncelle)
-            let r8_y = s_top + 251.0;
-            if ly >= r8_y && ly <= r8_y + 24.0 && lx >= btn_r_x - 36.0 && lx <= btn_r_x + 88.0 {
+            // Satır 10: Güncelleme (Kontrol Et / Güncelle)
+            let r10_y = s_top + 319.0 + ao;
+            if ly >= r10_y && ly <= r10_y + 24.0 && lx >= btn_r_x - 36.0 && lx <= btn_r_x + 88.0 {
                 return HitZone::UpdateAction;
             }
         }
@@ -1099,7 +1471,41 @@ impl HudState {
             }
             HitZone::Settings => {
                 self.settings_open = !self.settings_open;
+                if self.settings_open {
+                    if let Some(out) = audio::get_default_output_name() {
+                        self.output_name = out;
+                    }
+                }
                 self.dirty = true;
+            }
+            HitZone::CycleAudioOutput => {
+                if let Some(next) = audio::cycle_audio_output() {
+                    self.output_name = next.name.clone();
+                    if let Some(a) = audio::get_audio_state() {
+                        self.volume = a.volume;
+                        self.muted = a.muted;
+                    }
+                    self.set_toast(format!(
+                        "{}: {}",
+                        self.lang.t("Çıkış", "Output"),
+                        truncate_chars(&next.name, 22)
+                    ));
+                } else {
+                    self.set_toast(
+                        self.lang
+                            .t("Başka aktif ses çıkışı yok", "No other audio output")
+                            .to_string(),
+                    );
+                }
+            }
+            HitZone::AncOn => {
+                self.spawn_anc_action(AncMode::Anc);
+            }
+            HitZone::AncTransparency => {
+                self.spawn_anc_action(AncMode::Transparency);
+            }
+            HitZone::AncOff => {
+                self.spawn_anc_action(AncMode::Off);
             }
             HitZone::GlassToggle => {
                 self.liquid_glass = !self.liquid_glass;
@@ -1135,10 +1541,25 @@ impl HudState {
                 self.dirty = true;
             }
             HitZone::BtnHfp => {
-                let next = !self.shared.hfp_enabled.load(Ordering::Relaxed);
-                self.shared.hfp_enabled.store(next, Ordering::Relaxed);
-                self.save_config();
-                self.spawn_bt_action(BtAction::ApplyHfp(next));
+                // Gerçek Windows mikrofonunu sustur / aç
+                let next = !self.mic_muted;
+                if audio::set_mic_mute(next) {
+                    self.mic_muted = next;
+                    self.set_toast(
+                        if next {
+                            self.lang.t("Mikrofon susturuldu", "Microphone muted")
+                        } else {
+                            self.lang.t("Mikrofon açıldı", "Microphone unmuted")
+                        }
+                        .to_string(),
+                    );
+                } else {
+                    self.set_toast(
+                        self.lang
+                            .t("Aktif mikrofon bulunamadı", "No active microphone")
+                            .to_string(),
+                    );
+                }
             }
             HitZone::DesktopOnlyToggle => {
                 self.desktop_only = !self.desktop_only;
@@ -1161,6 +1582,9 @@ impl HudState {
                         "Windows ile başlatma kapatıldı".to_string()
                     });
                 }
+            }
+            HitZone::CycleMonitor => {
+                self.cycle_monitor();
             }
             HitZone::ProfileA2dp => {
                 self.shared.hfp_enabled.store(false, Ordering::Relaxed);
@@ -1200,6 +1624,15 @@ impl HudState {
                     self.shared.updater.check_now();
                 }
             },
+            HitZone::MediaPrev => {
+                self.shared.media.prev_track();
+            }
+            HitZone::MediaPlayPause => {
+                self.shared.media.toggle_play_pause();
+            }
+            HitZone::MediaNext => {
+                self.shared.media.next_track();
+            }
             HitZone::CardBody => {
                 self.dragging_window = true;
                 self.drag_start_screen = screen_pt;
@@ -1239,16 +1672,10 @@ impl HudState {
                 }
             }
             HitZone::BtnHfp => {
-                if self.shared.hfp_enabled.load(Ordering::Relaxed) {
-                    Some(l.t(
-                        "Mikrofon (HFP) Açık • A2DP'ye geç",
-                        "Mic (HFP) On • Switch to A2DP",
-                    ))
+                if self.mic_muted {
+                    Some(l.t("Mikrofon Kapalı • Aç", "Mic Muted • Unmute"))
                 } else {
-                    Some(l.t(
-                        "Sadece A2DP Stereo • Mikrofonu aç",
-                        "A2DP Stereo Only • Enable Mic",
-                    ))
+                    Some(l.t("Mikrofon Açık • Sustur", "Mic Active • Mute"))
                 }
             }
             HitZone::Speaker => {
@@ -1260,6 +1687,15 @@ impl HudState {
             }
             HitZone::Settings => Some(l.t("Ayarlar", "Settings")),
             HitZone::Close => Some(l.t("Uygulamadan tamamen çık", "Quit application")),
+            HitZone::MediaPrev => Some(l.t("Önceki parça", "Previous track")),
+            HitZone::MediaPlayPause => {
+                if self.media_snap.is_playing {
+                    Some(l.t("Duraklat", "Pause"))
+                } else {
+                    Some(l.t("Oynat", "Play"))
+                }
+            }
+            HitZone::MediaNext => Some(l.t("Sonraki parça", "Next track")),
             _ => None,
         }
     }
@@ -1386,14 +1822,15 @@ impl HudState {
     }
 
     fn draw_collapsed_pill(&self, pixmap: &mut Pixmap, ts: Transform, scale: f32) {
-        let px = (CANVAS_W - COLLAPSED_W) / 2.0;
+        let pw = self.collapsed_pill_w();
+        let px = (CANVAS_W - pw) / 2.0;
         let py = PAD_TOP;
         let r = COLLAPSED_H / 2.0;
         let glass = self.glass_anim;
 
         // Yumuşak gölge
         for (dy, alpha) in [(3.0, 0.24), (7.0, 0.12)] {
-            if let Some(p) = rounded_rect_path(px, py + dy, COLLAPSED_W, COLLAPSED_H, r) {
+            if let Some(p) = rounded_rect_path(px, py + dy, pw, COLLAPSED_H, r) {
                 let mut paint = Paint::default();
                 paint.set_color_rgba8(0, 0, 0, (alpha * 255.0) as u8);
                 paint.anti_alias = true;
@@ -1402,7 +1839,7 @@ impl HudState {
         }
 
         // Ana kapsül gövde
-        if let Some(pill) = rounded_rect_path(px, py, COLLAPSED_W, COLLAPSED_H, r) {
+        if let Some(pill) = rounded_rect_path(px, py, pw, COLLAPSED_H, r) {
             let top_a = lerp(244.0, 198.0, glass) as u8;
             let bot_a = lerp(246.0, 214.0, glass) as u8;
             if let Some(shader) = LinearGradient::new(
@@ -1436,46 +1873,95 @@ impl HudState {
             );
         }
 
-        // Durum noktası
-        let dot_x = px + 18.0;
-        let dot_y = py + COLLAPSED_H / 2.0;
-        let dot_col = if self.bt_status.connected {
-            Color::from_rgba8(34, 197, 94, 255)
-        } else {
-            Color::from_rgba8(107, 114, 128, 255)
-        };
-        if self.bt_status.connected {
-            fill_circle(pixmap, dot_x, dot_y, 6.0, Color::from_rgba8(34, 197, 94, 70), ts);
-        }
-        fill_circle(pixmap, dot_x, dot_y, 3.4, dot_col, ts);
+        let mid_y = py + COLLAPSED_H / 2.0;
+        let vx = px + pw - 18.0;
 
-        // Başlık
-        let short_name = truncate_chars(&self.bt_status.name, 14);
-        let label = if let Some(b) = self.bt_status.battery {
-            format!("{short_name}  •  %{b}")
-        } else if self.sink_snap.active {
-            format!("{short_name}  •  Telefon")
-        } else if self.bt_status.connected {
-            format!("{short_name}  •  Bağlı")
-        } else {
-            short_name
-        };
-        if let Some(font) = self.font_semibold.as_ref().or(self.font_regular.as_ref()) {
-            draw_text(
+        if self.media_snap.has_session {
+            // Canlı Equalizer barları (Dynamic Island hissi)
+            draw_equalizer_bars(
                 pixmap,
-                font,
-                &label,
-                px + 30.0,
-                py + 21.5,
-                12.5,
-                [241, 245, 249, 255],
-                scale,
+                px + 14.0,
+                mid_y,
+                self.media_snap.is_playing,
+                self.eq_phase,
+                ts,
             );
+            let max_chars = if self.mic_muted { 17 } else { 20 };
+            let title_lbl = truncate_chars(&self.media_snap.title, max_chars);
+            if let Some(font) = self.font_semibold.as_ref().or(self.font_regular.as_ref()) {
+                draw_text(
+                    pixmap,
+                    font,
+                    &title_lbl,
+                    px + 33.0,
+                    py + 22.8,
+                    13.6,
+                    [241, 245, 249, 255],
+                    scale,
+                );
+            }
+
+            // Mini Oynat / Duraklat butonu
+            let pp_cx = if self.mic_muted { vx - 38.0 } else { vx - 20.0 };
+            if self.hover == HitZone::MediaPlayPause {
+                fill_circle(pixmap, pp_cx, mid_y, 9.5, Color::from_rgba8(255, 255, 255, 36), ts);
+            }
+            draw_play_pause_icon(
+                pixmap,
+                pp_cx,
+                mid_y,
+                self.media_snap.is_playing,
+                Color::from_rgba8(241, 245, 249, 245),
+                0.82,
+                ts,
+            );
+        } else {
+            // Durum noktası
+            let dot_x = px + 18.0;
+            let dot_col = if self.bt_status.connected {
+                Color::from_rgba8(34, 197, 94, 255)
+            } else {
+                Color::from_rgba8(107, 114, 128, 255)
+            };
+            if self.bt_status.connected {
+                fill_circle(pixmap, dot_x, mid_y, 6.0, Color::from_rgba8(34, 197, 94, 70), ts);
+            }
+            fill_circle(pixmap, dot_x, mid_y, 3.4, dot_col, ts);
+
+            // Başlık
+            let short_name = truncate_chars(&self.bt_status.name, if self.mic_muted { 12 } else { 14 });
+            let label = if let Some(b) = self.bt_status.battery {
+                format!("{short_name}  •  %{b}")
+            } else if self.sink_snap.active {
+                format!("{short_name}  •  {}", self.lang.t("Telefon", "Phone"))
+            } else if self.bt_status.connected {
+                format!("{short_name}  •  {}", self.lang.t("Bağlı", "Connected"))
+            } else {
+                short_name
+            };
+            if let Some(font) = self.font_semibold.as_ref().or(self.font_regular.as_ref()) {
+                draw_text(
+                    pixmap,
+                    font,
+                    &label,
+                    px + 30.0,
+                    py + 22.8,
+                    13.6,
+                    [241, 245, 249, 255],
+                    scale,
+                );
+            }
+        }
+
+        // Mini kapsül kırmızı üstü çizili mikrofon göstergesi (kayıt noktasıyla karışmaz)
+        if self.mic_muted {
+            let mx = vx - 18.0;
+            fill_circle(pixmap, mx, mid_y, 9.2, Color::from_rgba8(239, 68, 68, 42), ts);
+            draw_mini_mic_muted_icon(pixmap, mx, mid_y, Color::from_rgba8(248, 113, 113, 255), ts);
         }
 
         // Aşağı ok (v)
-        let vx = px + COLLAPSED_W - 18.0;
-        let vy = py + COLLAPSED_H / 2.0 - 1.5;
+        let vy = mid_y - 1.5;
         let mut pb = PathBuilder::new();
         pb.move_to(vx - 4.0, vy);
         pb.line_to(vx, vy + 4.0);
@@ -1486,7 +1972,9 @@ impl HudState {
     }
 
     fn draw_expanded_hud(&self, pixmap: &mut Pixmap, ts: Transform, scale: f32) {
-        let card_h = CARD_BASE_H + SETTINGS_EXTRA_H * self.settings_anim;
+        let card_h = CARD_BASE_H
+            + self.media_extra_h()
+            + (SETTINGS_EXTRA_H + self.anc_offset()) * self.settings_anim;
         let glass = self.glass_anim;
 
         // 1. Yumuşak dış gölge katmanları
@@ -1626,7 +2114,7 @@ impl HudState {
         }
 
         // 4. Dikey ayırıcı çizgiler
-        for dx in [CARD_X + 266.0, CARD_X + 456.0] {
+        for dx in [CARD_X + 284.0, CARD_X + 478.0] {
             let mut lpb = PathBuilder::new();
             lpb.move_to(dx, CARD_Y + 18.0);
             lpb.line_to(dx, CARD_Y + CARD_BASE_H - 18.0);
@@ -1650,35 +2138,19 @@ impl HudState {
         let img_r = 16.0;
 
         if let Some(card_p) = rounded_rect_path(img_x, img_y, img_size, img_size, img_r) {
-            // Açık zemin kart
-            let mut bg = Paint::default();
-            bg.set_color_rgba8(234, 236, 239, 255);
-            bg.anti_alias = true;
-            pixmap.fill_path(&card_p, &bg, FillRule::Winding, ts, None);
-
-            // Gömülü Redmi Buds 6 Active ürün görseli
-            if let Some(ref buds) = self.buds_img {
-                if let Some(mut mask) = Mask::new(pixmap.width(), pixmap.height()) {
-                    mask.fill_path(&card_p, FillRule::Winding, true, ts);
-                    let sx = (img_size * scale) / (buds.width() as f32);
-                    let sy = (img_size * scale) / (buds.height() as f32);
-                    let img_ts = Transform::from_scale(sx, sy)
-                        .post_translate(img_x * scale, img_y * scale);
-                    pixmap.draw_pixmap(
-                        0,
-                        0,
-                        buds.as_ref(),
-                        &PixmapPaint {
-                            opacity: 1.0,
-                            blend_mode: tiny_skia::BlendMode::SourceOver,
-                            quality: FilterQuality::Bilinear,
-                        },
-                        img_ts,
-                        Some(&mask),
-                    );
-                }
-            }
-
+            let kind = detect_headset_visual_kind(&self.bt_status.name);
+            draw_headset_avatar(
+                pixmap,
+                &card_p,
+                img_x,
+                img_y,
+                img_size,
+                kind,
+                self.buds_img.as_ref(),
+                self.bt_status.connected,
+                ts,
+                scale,
+            );
             stroke_path(
                 pixmap,
                 &card_p,
@@ -1699,17 +2171,17 @@ impl HudState {
         let title_font = self.font_semibold.as_ref().or(self.font_regular.as_ref());
         let reg_font = self.font_regular.as_ref().or(self.font_semibold.as_ref());
 
-        let mut dot_x = text_x + 138.0;
+        let mut dot_x = text_x + 152.0;
         if let Some(f) = title_font {
-            let tw = measure_text_width(f, title_str, 14.2);
-            dot_x = (text_x + tw + 9.0).min(CARD_X + 256.0);
+            let tw = measure_text_width(f, title_str, 15.8);
+            dot_x = (text_x + tw + 9.0).min(CARD_X + 274.0);
             draw_text(
                 pixmap,
                 f,
                 title_str,
                 text_x,
                 CARD_Y + 37.5,
-                14.2,
+                15.8,
                 [248, 250, 252, 255],
                 scale,
             );
@@ -1754,15 +2226,15 @@ impl HudState {
                 f,
                 subtitle,
                 text_x,
-                CARD_Y + 55.5,
-                11.8,
+                CARD_Y + 57.0,
+                13.0,
                 sub_color,
                 scale,
             );
         }
 
         // Sol / Sağ / Kutu (L / R / K) şarj satırı
-        let bat_y = CARD_Y + 71.0;
+        let bat_y = CARD_Y + 73.0;
         if self.bt_status.connected || self.detailed_bat.has_granular() {
             let l_pct = self.detailed_bat.left.or(self.detailed_bat.single);
             let r_pct = self.detailed_bat.right.or(self.detailed_bat.single);
@@ -1784,7 +2256,7 @@ impl HudState {
                 pixmap,
                 reg_font,
                 title_font,
-                text_x + 56.0,
+                text_x + 61.0,
                 bat_y,
                 "R",
                 r_pct,
@@ -1796,7 +2268,7 @@ impl HudState {
                 pixmap,
                 reg_font,
                 title_font,
-                text_x + 112.0,
+                text_x + 122.0,
                 bat_y,
                 l.t("K", "C"),
                 c_pct,
@@ -1810,8 +2282,8 @@ impl HudState {
                 f,
                 l.t("Ctrl+Alt+B ile bağlan", "Ctrl+Alt+B to connect"),
                 text_x,
-                bat_y + 9.5,
-                11.2,
+                bat_y + 10.5,
+                12.4,
                 [120, 128, 142, 255],
                 scale,
             );
@@ -1885,15 +2357,14 @@ impl HudState {
                 f,
                 &vol_txt,
                 SLIDER_X2 + 10.0,
-                SLIDER_Y + 4.3,
-                12.2,
-                [209, 213, 219, 240],
+                SLIDER_Y + 4.8,
+                13.4,
+                [209, 213, 219, 245],
                 scale,
             );
         }
 
         // 3 Yuvarlak Cam Buton
-        let hfp_on = self.shared.hfp_enabled.load(Ordering::Relaxed);
         // Buton 1: Bluetooth Bağlan / Kes
         draw_round_button(
             pixmap,
@@ -1943,26 +2414,26 @@ impl HudState {
             ts,
         );
 
-        // Buton 3: HFP Mikrofon Modu (Kapalı = Sadece A2DP Stereo)
+        // Buton 3: Gerçek Sistem Mikrofonu Sustur / Aç
         draw_round_button(
             pixmap,
             BTN3_CX,
             BTNS_CY,
             BTN_R,
-            hfp_on,
+            self.mic_muted,
             self.hover == HitZone::BtnHfp,
-            ButtonAccent::Blue,
+            ButtonAccent::Red,
             ts,
         );
         draw_mic_icon(
             pixmap,
             BTN3_CX,
             BTNS_CY,
-            !hfp_on,
-            if hfp_on {
-                Color::from_rgba8(147, 197, 253, 255)
+            self.mic_muted,
+            if self.mic_muted {
+                Color::from_rgba8(252, 165, 165, 255)
             } else {
-                Color::from_rgba8(209, 213, 219, 225)
+                Color::from_rgba8(226, 232, 240, 235)
             },
             ts,
         );
@@ -2029,11 +2500,115 @@ impl HudState {
         }
 
         // ====================================================================
+        // CANLI MEDYA ŞERİDİ (Spotify / YouTube / Chrome — SMTC)
+        // ====================================================================
+        if self.media_bar_anim > 0.25 {
+            self.draw_media_strip(pixmap, ts, scale, self.media_bar_anim);
+        }
+
+        // ====================================================================
         // AÇILIR AYARLAR PANELİ (settings_anim > 0.05)
         // ====================================================================
         if self.settings_anim > 0.15 {
             self.draw_settings_drawer(pixmap, ts, scale, self.settings_anim);
         }
+    }
+
+    fn draw_media_strip(&self, pixmap: &mut Pixmap, ts: Transform, scale: f32, alpha_f: f32) {
+        let m_top = CARD_Y + CARD_BASE_H;
+        let m_cy = m_top + MEDIA_STRIP_H / 2.0;
+        let a_u8 = (alpha_f.clamp(0.0, 1.0) * 255.0) as u8;
+
+        // İnce yatay ayırıcı
+        let mut lpb = PathBuilder::new();
+        lpb.move_to(CARD_X + 20.0, m_top + 1.0);
+        lpb.line_to(CARD_X + CARD_W - 20.0, m_top + 1.0);
+        if let Some(lp) = lpb.finish() {
+            stroke_path(
+                pixmap,
+                &lp,
+                Color::from_rgba8(255, 255, 255, (20.0 * alpha_f) as u8),
+                1.0,
+                ts,
+            );
+        }
+
+        // Sol: Canlı equalizer barları + Parça Adı & Sanatçı
+        draw_equalizer_bars(
+            pixmap,
+            CARD_X + 22.0,
+            m_cy,
+            self.media_snap.is_playing,
+            self.eq_phase,
+            ts,
+        );
+
+        let semi = self.font_semibold.as_ref().or(self.font_regular.as_ref());
+        let reg = self.font_regular.as_ref().or(self.font_semibold.as_ref());
+        let title = truncate_chars(&self.media_snap.title, 26);
+        let mut tx = CARD_X + 42.0;
+        if let Some(f) = semi {
+            draw_text(
+                pixmap,
+                f,
+                &title,
+                tx,
+                m_cy + 4.6,
+                13.4,
+                [241, 245, 249, a_u8],
+                scale,
+            );
+            tx += measure_text_width(f, &title, 13.4) + 8.0;
+        }
+        if !self.media_snap.artist.is_empty() && tx < CARD_X + CARD_W - 145.0 {
+            let max_artist = ((CARD_X + CARD_W - 132.0 - tx) / 7.2).max(6.0) as usize;
+            let artist = format!("•  {}", truncate_chars(&self.media_snap.artist, max_artist));
+            if let Some(f) = reg {
+                draw_text(
+                    pixmap,
+                    f,
+                    &artist,
+                    tx,
+                    m_cy + 4.6,
+                    12.5,
+                    [148, 163, 184, a_u8],
+                    scale,
+                );
+            }
+        }
+
+        // Sağ: Önceki / Oynat-Duraklat / Sonraki butonları
+        let prev_cx = CARD_X + CARD_W - 92.0;
+        let play_cx = CARD_X + CARD_W - 60.0;
+        let next_cx = CARD_X + CARD_W - 28.0;
+
+        if self.hover == HitZone::MediaPrev {
+            fill_circle(pixmap, prev_cx, m_cy, 12.0, Color::from_rgba8(255, 255, 255, 32), ts);
+        }
+        draw_skip_icon(pixmap, prev_cx, m_cy, false, Color::from_rgba8(226, 232, 240, a_u8), ts);
+
+        let pp_fill = if self.hover == HitZone::MediaPlayPause {
+            Color::from_rgba8(52, 211, 153, 82)
+        } else if self.media_snap.is_playing {
+            Color::from_rgba8(52, 211, 153, 48)
+        } else {
+            Color::from_rgba8(255, 255, 255, 26)
+        };
+        fill_circle(pixmap, play_cx, m_cy, 13.0, pp_fill, ts);
+        draw_play_pause_icon(
+            pixmap,
+            play_cx,
+            m_cy,
+            self.media_snap.is_playing,
+            Color::from_rgba8(248, 250, 252, a_u8),
+            1.0,
+            ts,
+        );
+
+        if self.hover == HitZone::MediaNext {
+            fill_circle(pixmap, next_cx, m_cy, 12.0, Color::from_rgba8(255, 255, 255, 32), ts);
+        }
+        draw_skip_icon(pixmap, next_cx, m_cy, true, Color::from_rgba8(226, 232, 240, a_u8), ts);
     }
 
     fn draw_settings_drawer(
@@ -2043,7 +2618,7 @@ impl HudState {
         scale: f32,
         alpha_f: f32,
     ) {
-        let s_top = CARD_Y + CARD_BASE_H;
+        let s_top = CARD_Y + CARD_BASE_H + self.media_extra_h();
         let a_u8 = (alpha_f.clamp(0.0, 1.0) * 255.0) as u8;
 
         // Yatay ince ayırıcı
@@ -2079,7 +2654,7 @@ impl HudState {
             truncate_chars(&self.bt_status.name, 22)
         );
         if let Some(f) = semi {
-            draw_text(pixmap, f, &hs_label, CARD_X + 22.0, s_top + 28.0, 12.0, [235, 240, 248, a_u8], scale);
+            draw_text(pixmap, f, &hs_label, CARD_X + 22.0, s_top + 29.0, 13.4, [235, 240, 248, a_u8], scale);
         }
         draw_pill_button(
             pixmap,
@@ -2107,8 +2682,8 @@ impl HudState {
                 f,
                 &sink_label,
                 CARD_X + 22.0,
-                s_top + 62.0,
-                12.0,
+                s_top + 63.0,
+                13.4,
                 if self.sink_snap.active {
                     [110, 231, 183, a_u8]
                 } else {
@@ -2150,11 +2725,99 @@ impl HudState {
             scale,
         );
 
-        // Satır 3: Liquid Glass (Ayarlar içine taşındı)
+        // Satır 3: Hızlı Ses Çıkışı Değiştirici (Kulaklık <-> Hoparlör)
+        let out_disp = if self.output_name.is_empty() {
+            l.t("Varsayılan", "Default").to_string()
+        } else {
+            truncate_chars(&self.output_name, 26)
+        };
+        if let Some(f) = semi {
+            draw_text(
+                pixmap,
+                f,
+                &format!("{}: {out_disp}", l.t("Ses Çıkışı", "Output")),
+                CARD_X + 22.0,
+                s_top + 96.0,
+                13.4,
+                [235, 240, 248, a_u8],
+                scale,
+            );
+        }
+        draw_pill_button(
+            pixmap,
+            reg,
+            btn_r_x - 20.0,
+            s_top + 81.0,
+            108.0,
+            24.0,
+            l.t("Çıkış Değiş", "Switch Output"),
+            false,
+            self.hover == HitZone::CycleAudioOutput,
+            ts,
+            scale,
+        );
+
+        // İsteğe bağlı Satır: ANC / Şeffaf Mod (yalnızca destekleyen modellerde görünür!)
+        let ao = self.anc_offset();
+        if self.anc_supported() {
+            if let Some(f) = semi {
+                draw_text(
+                    pixmap,
+                    f,
+                    l.t("Gürültü Kontrolü", "Noise Control"),
+                    CARD_X + 22.0,
+                    s_top + 130.0,
+                    12.0,
+                    [235, 240, 248, a_u8],
+                    scale,
+                );
+            }
+            draw_pill_button(
+                pixmap,
+                reg,
+                btn_l_x,
+                s_top + 115.0,
+                58.0,
+                24.0,
+                "ANC",
+                self.anc_mode == AncMode::Anc,
+                self.hover == HitZone::AncOn,
+                ts,
+                scale,
+            );
+            draw_pill_button(
+                pixmap,
+                reg,
+                btn_l_x + 62.0,
+                s_top + 115.0,
+                58.0,
+                24.0,
+                l.t("Şeffaf", "Aware"),
+                self.anc_mode == AncMode::Transparency,
+                self.hover == HitZone::AncTransparency,
+                ts,
+                scale,
+            );
+            draw_pill_button(
+                pixmap,
+                reg,
+                btn_l_x + 124.0,
+                s_top + 115.0,
+                58.0,
+                24.0,
+                l.t("Kapalı", "Off"),
+                self.anc_mode == AncMode::Off,
+                self.hover == HitZone::AncOff,
+                ts,
+                scale,
+            );
+        }
+
+        // Satır 4: Liquid Glass (Ayarlar içine taşındı)
         draw_sparkle_icon(
             pixmap,
             CARD_X + 28.0,
-            s_top + 92.0,
+            s_top + 126.0 + ao,
             if self.liquid_glass {
                 Color::from_rgba8(224, 242, 254, a_u8)
             } else {
@@ -2168,8 +2831,8 @@ impl HudState {
                 f,
                 "Liquid Glass",
                 CARD_X + 41.0,
-                s_top + 96.0,
-                12.0,
+                s_top + 130.0 + ao,
+                13.4,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2177,7 +2840,7 @@ impl HudState {
         draw_ios_toggle(
             pixmap,
             toggle_x,
-            s_top + 81.0,
+            s_top + 115.0 + ao,
             44.0,
             24.0,
             self.glass_anim,
@@ -2185,15 +2848,15 @@ impl HudState {
             ts,
         );
 
-        // Satır 4: Tam Ekranda Otomatik Gizle
+        // Satır 5: Tam Ekranda Otomatik Gizle
         if let Some(f) = semi {
             draw_text(
                 pixmap,
                 f,
                 l.t("Tam Ekranda Otomatik Gizle", "Auto-Hide in Fullscreen"),
                 CARD_X + 22.0,
-                s_top + 130.0,
-                12.0,
+                s_top + 164.0 + ao,
+                13.4,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2201,7 +2864,7 @@ impl HudState {
         draw_ios_toggle(
             pixmap,
             toggle_x,
-            s_top + 115.0,
+            s_top + 149.0 + ao,
             44.0,
             24.0,
             self.desktop_only_anim,
@@ -2209,15 +2872,15 @@ impl HudState {
             ts,
         );
 
-        // Satır 5: Windows ile Başlat
+        // Satır 6: Windows ile Başlat
         if let Some(f) = semi {
             draw_text(
                 pixmap,
                 f,
                 l.t("Windows ile Başlat", "Start with Windows"),
                 CARD_X + 22.0,
-                s_top + 164.0,
-                12.0,
+                s_top + 198.0 + ao,
+                13.4,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2225,7 +2888,7 @@ impl HudState {
         draw_ios_toggle(
             pixmap,
             toggle_x,
-            s_top + 149.0,
+            s_top + 183.0 + ao,
             44.0,
             24.0,
             self.startup_anim,
@@ -2233,15 +2896,47 @@ impl HudState {
             ts,
         );
 
-        // Satır 6: Bağlantı Ses Profili
+        // Satır 7: Çoklu Monitör
+        if let Some(f) = semi {
+            draw_text(
+                pixmap,
+                f,
+                l.t("Monitör", "Display"),
+                CARD_X + 22.0,
+                s_top + 232.0 + ao,
+                13.4,
+                [235, 240, 248, a_u8],
+                scale,
+            );
+        }
+        let mon_label = if self.monitor_index == 0 {
+            format!("{} 1 ({})", l.t("Monitör", "Display"), l.t("Ana", "Primary"))
+        } else {
+            format!("{} {}", l.t("Monitör", "Display"), self.monitor_index + 1)
+        };
+        draw_pill_button(
+            pixmap,
+            reg,
+            btn_r_x - 36.0,
+            s_top + 217.0 + ao,
+            124.0,
+            24.0,
+            &mon_label,
+            self.monitor_count > 1,
+            self.hover == HitZone::CycleMonitor,
+            ts,
+            scale,
+        );
+
+        // Satır 8: Bağlantı Ses Profili (Müzik Modu | Arama Modu)
         if let Some(f) = semi {
             draw_text(
                 pixmap,
                 f,
                 l.t("Ses Profili", "Audio Profile"),
                 CARD_X + 22.0,
-                s_top + 198.0,
-                12.0,
+                s_top + 266.0 + ao,
+                13.4,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2251,10 +2946,10 @@ impl HudState {
             pixmap,
             reg,
             btn_l_x,
-            s_top + 183.0,
+            s_top + 251.0 + ao,
             88.0,
             24.0,
-            l.t("Sadece A2DP", "A2DP Only"),
+            l.t("Müzik Modu", "Music Mode"),
             !hfp_on,
             self.hover == HitZone::ProfileA2dp,
             ts,
@@ -2264,25 +2959,25 @@ impl HudState {
             pixmap,
             reg,
             btn_r_x,
-            s_top + 183.0,
+            s_top + 251.0 + ao,
             88.0,
             24.0,
-            "A2DP + HFP",
+            l.t("Arama Modu", "Call Mode"),
             hfp_on,
             self.hover == HitZone::ProfileHfp,
             ts,
             scale,
         );
 
-        // Satır 7: Dil / Language
+        // Satır 9: Dil / Language
         if let Some(f) = semi {
             draw_text(
                 pixmap,
                 f,
                 l.t("Dil / Language", "Language / Dil"),
                 CARD_X + 22.0,
-                s_top + 232.0,
-                12.0,
+                s_top + 300.0 + ao,
+                13.4,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2291,7 +2986,7 @@ impl HudState {
             pixmap,
             reg,
             btn_l_x,
-            s_top + 217.0,
+            s_top + 285.0 + ao,
             88.0,
             24.0,
             "Türkçe",
@@ -2304,7 +2999,7 @@ impl HudState {
             pixmap,
             reg,
             btn_r_x,
-            s_top + 217.0,
+            s_top + 285.0 + ao,
             88.0,
             24.0,
             "English",
@@ -2314,7 +3009,7 @@ impl HudState {
             scale,
         );
 
-        // Satır 8: Otomatik Güncelleme
+        // Satır 10: Otomatik Güncelleme
         let upd_label = format!("{} (v{})", l.t("Güncelleme", "Updates"), APP_VERSION);
         if let Some(f) = semi {
             draw_text(
@@ -2322,8 +3017,8 @@ impl HudState {
                 f,
                 &upd_label,
                 CARD_X + 22.0,
-                s_top + 266.0,
-                12.0,
+                s_top + 334.0 + ao,
+                13.4,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2343,7 +3038,7 @@ impl HudState {
             pixmap,
             reg,
             btn_r_x - 36.0,
-            s_top + 251.0,
+            s_top + 319.0 + ao,
             124.0,
             24.0,
             &upd_btn_txt,
@@ -2363,9 +3058,9 @@ impl HudState {
                     "Shortcuts:  Ctrl+Alt+B (Headset)  •  Ctrl+Alt+I (Phone)  •  Ctrl+Alt+H (HUD)",
                 ),
                 CARD_X + 22.0,
-                s_top + 288.0,
-                10.4,
-                [124, 134, 150, a_u8],
+                s_top + 358.0 + ao,
+                11.6,
+                [134, 144, 160, a_u8],
                 scale,
             );
         }
@@ -2650,6 +3345,7 @@ fn stroke_path(pixmap: &mut Pixmap, path: &Path, color: Color, width: f32, ts: T
 enum ButtonAccent {
     Blue,
     Green,
+    Red,
 }
 
 fn draw_round_button(
@@ -2678,6 +3374,14 @@ fn draw_round_button(
         (true, false, ButtonAccent::Green) => (
             Color::from_rgba8(16, 185, 129, 54),
             Color::from_rgba8(52, 211, 153, 145),
+        ),
+        (true, true, ButtonAccent::Red) => (
+            Color::from_rgba8(239, 68, 68, 88),
+            Color::from_rgba8(248, 113, 113, 210),
+        ),
+        (true, false, ButtonAccent::Red) => (
+            Color::from_rgba8(239, 68, 68, 58),
+            Color::from_rgba8(248, 113, 113, 155),
         ),
         (false, true, _) => (
             Color::from_rgba8(255, 255, 255, 34),
@@ -2775,9 +3479,9 @@ fn draw_pill_button(
     }
 
     if let Some(f) = font {
-        let tw = measure_text_width(f, text, 11.2);
+        let tw = measure_text_width(f, text, 12.4);
         let tx = x + (w - tw) / 2.0;
-        draw_text(pixmap, f, text, tx, y + 15.8, 11.2, txt_col, scale);
+        draw_text(pixmap, f, text, tx, y + 16.4, 12.4, txt_col, scale);
     }
 }
 
@@ -2800,18 +3504,18 @@ fn draw_mini_battery_slot(
             f,
             label,
             x,
-            y + 9.8,
-            10.2,
+            y + 10.6,
+            11.8,
             [148, 163, 184, 245],
             scale,
         );
     }
 
     // Mini pil simgesi
-    let bx = x + 9.0;
-    let bw = 13.0;
-    let bh = 8.2;
-    let by = y + 1.8;
+    let bx = x + 10.5;
+    let bw = 13.5;
+    let bh = 8.6;
+    let by = y + 2.0;
     let outline_col = if pct.is_some() {
         Color::from_rgba8(160, 168, 180, 200)
     } else {
@@ -2857,7 +3561,7 @@ fn draw_mini_battery_slot(
         } else {
             [120, 128, 142, 210]
         };
-        draw_text(pixmap, f, &txt, bx + bw + 4.5, y + 9.8, 10.6, col, scale);
+        draw_text(pixmap, f, &txt, bx + bw + 4.8, y + 10.6, 12.0, col, scale);
     }
 }
 
@@ -2911,6 +3615,358 @@ fn draw_speaker_icon(
     }
 }
 
+/// Bağlı kulaklık adına göre otomatik ikon tarzı seçer (sıfır ekstra PNG boyutu).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeadsetVisualKind {
+    RedmiBudsPhoto,
+    AirPodsWhite,
+    GalaxyBuds,
+    OverEarHeadphones,
+    InEarDarkTws,
+}
+
+fn detect_headset_visual_kind(name: &str) -> HeadsetVisualKind {
+    let n = name.to_lowercase();
+    if n.contains("redmi") || n.contains("xiaomi") || n.contains("mi true") || n.contains("poco") {
+        return HeadsetVisualKind::RedmiBudsPhoto;
+    }
+    if n.contains("airpods max")
+        || n.contains("wh-")
+        || n.contains("headphone")
+        || n.contains("over-ear")
+        || n.contains("major")
+        || n.contains("marshall")
+        || n.contains("studio")
+        || n.contains("solo")
+        || n.contains("tune 7")
+        || n.contains("tune 5")
+        || n.contains("live 6")
+        || n.contains("space q")
+        || n.contains("life q")
+        || n.contains("q30")
+        || n.contains("q35")
+        || n.contains("q45")
+        || n.contains("hyperx")
+        || n.contains("cloud")
+        || n.contains("logitech")
+        || n.contains("g435")
+        || n.contains("g733")
+        || n.contains("arctis")
+        || n.contains("steelseries")
+        || n.contains("razer")
+        || n.contains("kraken")
+        || n.contains("barracuda")
+        || n.contains("corsair")
+        || n.contains("bose")
+        || n.contains("qc")
+        || n.contains("sennheiser")
+        || n.contains("momentum")
+    {
+        return HeadsetVisualKind::OverEarHeadphones;
+    }
+    if n.contains("airpods") || n.contains("earpods") {
+        return HeadsetVisualKind::AirPodsWhite;
+    }
+    if n.contains("galaxy") || n.contains("samsung") || n.contains("buds2") || n.contains("buds3") || n.contains("buds fe") || n.contains("buds live") {
+        return HeadsetVisualKind::GalaxyBuds;
+    }
+    HeadsetVisualKind::InEarDarkTws
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_headset_avatar(
+    pixmap: &mut Pixmap,
+    card_p: &Path,
+    x: f32,
+    y: f32,
+    size: f32,
+    kind: HeadsetVisualKind,
+    buds_img: Option<&Pixmap>,
+    connected: bool,
+    ts: Transform,
+    scale: f32,
+) {
+    let cx = x + size / 2.0;
+    let cy = y + size / 2.0;
+
+    if kind == HeadsetVisualKind::RedmiBudsPhoto {
+        let mut bg = Paint::default();
+        bg.set_color_rgba8(234, 236, 239, 255);
+        bg.anti_alias = true;
+        pixmap.fill_path(card_p, &bg, FillRule::Winding, ts, None);
+
+        if let Some(buds) = buds_img {
+            if let Some(mut mask) = Mask::new(pixmap.width(), pixmap.height()) {
+                mask.fill_path(card_p, FillRule::Winding, true, ts);
+                let sx = (size * scale) / (buds.width() as f32);
+                let sy = (size * scale) / (buds.height() as f32);
+                let img_ts = Transform::from_scale(sx, sy).post_translate(x * scale, y * scale);
+                pixmap.draw_pixmap(
+                    0,
+                    0,
+                    buds.as_ref(),
+                    &PixmapPaint {
+                        opacity: 1.0,
+                        blend_mode: tiny_skia::BlendMode::SourceOver,
+                        quality: FilterQuality::Bilinear,
+                    },
+                    img_ts,
+                    Some(&mask),
+                );
+            }
+        }
+        return;
+    }
+
+    // Stüdyo gradyan zemin (her marka için şık derinlik)
+    let (g_top, g_bot) = match kind {
+        HeadsetVisualKind::AirPodsWhite => (
+            Color::from_rgba8(32, 37, 49, 255),
+            Color::from_rgba8(18, 21, 29, 255),
+        ),
+        HeadsetVisualKind::GalaxyBuds => (
+            Color::from_rgba8(34, 32, 52, 255),
+            Color::from_rgba8(18, 17, 29, 255),
+        ),
+        HeadsetVisualKind::OverEarHeadphones => (
+            Color::from_rgba8(36, 30, 26, 255),
+            Color::from_rgba8(18, 16, 16, 255),
+        ),
+        _ => (
+            Color::from_rgba8(28, 34, 46, 255),
+            Color::from_rgba8(15, 18, 26, 255),
+        ),
+    };
+    if let Some(grad) = LinearGradient::new(
+        Point::from_xy(x, y),
+        Point::from_xy(x, y + size),
+        vec![GradientStop::new(0.0, g_top), GradientStop::new(1.0, g_bot)],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        let mut paint = Paint::default();
+        paint.shader = grad;
+        paint.anti_alias = true;
+        pixmap.fill_path(card_p, &paint, FillRule::Winding, ts, None);
+    }
+
+    let led_col = if connected {
+        Color::from_rgba8(52, 211, 153, 255)
+    } else {
+        Color::from_rgba8(251, 146, 60, 255)
+    };
+
+    match kind {
+        HeadsetVisualKind::AirPodsWhite => {
+            // Gerçek saplı AirPods çifti silueti (sol & sağ, gölgeli stüdyo görünümü)
+            let draw_airpod = |pixmap: &mut Pixmap, bx: f32, dir: f32| {
+                // Dikey ince sap (stem)
+                let sx = if dir > 0.0 { bx - 2.2 } else { bx - 2.6 };
+                if let Some(stem) = rounded_rect_path(sx, cy - 6.0, 4.8, 23.0, 2.4) {
+                    let mut p = Paint::default();
+                    p.set_color_rgba8(236, 240, 246, 255);
+                    p.anti_alias = true;
+                    pixmap.fill_path(&stem, &p, FillRule::Winding, ts, None);
+                }
+                // Kulaklık başlığı (hafif içe bakan oval)
+                let hx = bx + dir * 2.4;
+                if let Some(head) = rounded_rect_path(hx - 6.8, cy - 17.5, 13.6, 12.8, 6.2) {
+                    let mut p = Paint::default();
+                    p.set_color_rgba8(250, 252, 255, 255);
+                    p.anti_alias = true;
+                    pixmap.fill_path(&head, &p, FillRule::Winding, ts, None);
+                }
+                // Küçük yan ızgara çizgisi (göz değil, yatay akustik ızgara)
+                let gx = hx + dir * 2.2;
+                if let Some(grille) = rounded_rect_path(gx - 2.2, cy - 12.2, 4.4, 2.2, 1.1) {
+                    let mut p = Paint::default();
+                    p.set_color_rgba8(48, 54, 66, 210);
+                    p.anti_alias = true;
+                    pixmap.fill_path(&grille, &p, FillRule::Winding, ts, None);
+                }
+            };
+            draw_airpod(pixmap, cx - 12.5, 1.0);
+            draw_airpod(pixmap, cx + 12.5, -1.0);
+            fill_circle(pixmap, cx, cy + 23.0, 2.0, led_col, ts);
+        }
+        HeadsetVisualKind::GalaxyBuds => {
+            // Galaxy Buds3 / Buds Pro: zarif bıçak saplı (blade-light) çift kulaklık silueti
+            for (bx, dir) in [(cx - 12.0, 1.0f32), (cx + 12.0, -1.0f32)] {
+                let sx = if dir > 0.0 { bx - 2.3 } else { bx - 2.5 };
+                if let Some(stem) = rounded_rect_path(sx, cy - 5.5, 4.8, 22.0, 2.0) {
+                    let mut p = Paint::default();
+                    p.set_color_rgba8(206, 212, 232, 255);
+                    p.anti_alias = true;
+                    pixmap.fill_path(&stem, &p, FillRule::Winding, ts, None);
+                }
+                // İmza LED şerit (Blade Light)
+                let lx = if dir > 0.0 { sx + 1.4 } else { sx + 1.8 };
+                if let Some(blade) = rounded_rect_path(lx, cy - 1.5, 1.6, 13.5, 0.8) {
+                    let mut p = Paint::default();
+                    p.set_color_rgba8(129, 140, 248, 240);
+                    p.anti_alias = true;
+                    pixmap.fill_path(&blade, &p, FillRule::Winding, ts, None);
+                }
+                let hx = bx + dir * 2.4;
+                if let Some(head) = rounded_rect_path(hx - 6.6, cy - 17.0, 13.2, 12.4, 5.8) {
+                    let mut p = Paint::default();
+                    p.set_color_rgba8(232, 236, 248, 255);
+                    p.anti_alias = true;
+                    pixmap.fill_path(&head, &p, FillRule::Winding, ts, None);
+                }
+            }
+            fill_circle(pixmap, cx, cy + 23.0, 2.0, led_col, ts);
+        }
+        HeadsetVisualKind::OverEarHeadphones => {
+            // Kafa üstü stüdyo kulaklık (yay + yastıklı iki kapsül)
+            let mut band = PathBuilder::new();
+            band.move_to(cx - 19.5, cy + 4.0);
+            band.cubic_to(cx - 21.0, cy - 23.0, cx + 21.0, cy - 23.0, cx + 19.5, cy + 4.0);
+            if let Some(bp) = band.finish() {
+                stroke_path(pixmap, &bp, Color::from_rgba8(226, 232, 240, 245), 4.2, ts);
+                stroke_path(pixmap, &bp, Color::from_rgba8(255, 138, 61, 180), 1.4, ts);
+            }
+            // Sol & Sağ kulak kapsülleri
+            if let Some(l_cup) = rounded_rect_path(cx - 23.5, cy - 2.0, 11.0, 22.0, 5.2) {
+                let mut p = Paint::default();
+                p.set_color_rgba8(232, 236, 242, 255);
+                p.anti_alias = true;
+                pixmap.fill_path(&l_cup, &p, FillRule::Winding, ts, None);
+            }
+            if let Some(l_pad) = rounded_rect_path(cx - 15.0, cy, 4.5, 18.0, 2.2) {
+                let mut p = Paint::default();
+                p.set_color_rgba8(68, 74, 88, 255);
+                p.anti_alias = true;
+                pixmap.fill_path(&l_pad, &p, FillRule::Winding, ts, None);
+            }
+            if let Some(r_cup) = rounded_rect_path(cx + 12.5, cy - 2.0, 11.0, 22.0, 5.2) {
+                let mut p = Paint::default();
+                p.set_color_rgba8(232, 236, 242, 255);
+                p.anti_alias = true;
+                pixmap.fill_path(&r_cup, &p, FillRule::Winding, ts, None);
+            }
+            if let Some(r_pad) = rounded_rect_path(cx + 10.5, cy, 4.5, 18.0, 2.2) {
+                let mut p = Paint::default();
+                p.set_color_rgba8(68, 74, 88, 255);
+                p.anti_alias = true;
+                pixmap.fill_path(&r_pad, &p, FillRule::Winding, ts, None);
+            }
+            fill_circle(pixmap, cx + 18.0, cy + 14.0, 2.0, led_col, ts);
+        }
+        HeadsetVisualKind::InEarDarkTws => {
+            // Modern saplı koyu TWS kulaklık çifti (JBL / Soundcore / Sony WF vb.)
+            for (bx, dir) in [(cx - 12.0, 1.0f32), (cx + 12.0, -1.0f32)] {
+                let sx = if dir > 0.0 { bx - 2.2 } else { bx - 2.6 };
+                if let Some(stem) = rounded_rect_path(sx, cy - 5.0, 4.8, 21.0, 2.4) {
+                    let mut p = Paint::default();
+                    p.set_color_rgba8(148, 163, 184, 240);
+                    p.anti_alias = true;
+                    pixmap.fill_path(&stem, &p, FillRule::Winding, ts, None);
+                }
+                let hx = bx + dir * 2.2;
+                if let Some(head) = rounded_rect_path(hx - 6.6, cy - 16.5, 13.2, 12.5, 6.0) {
+                    let mut p = Paint::default();
+                    p.set_color_rgba8(203, 213, 225, 255);
+                    p.anti_alias = true;
+                    pixmap.fill_path(&head, &p, FillRule::Winding, ts, None);
+                }
+            }
+            fill_circle(pixmap, cx, cy + 22.0, 2.1, led_col, ts);
+        }
+        HeadsetVisualKind::RedmiBudsPhoto => {}
+    }
+}
+
+/// 3 çubuklu canlı ses dalgası (equalizer) ikonu
+fn draw_equalizer_bars(
+    pixmap: &mut Pixmap,
+    x: f32,
+    cy: f32,
+    playing: bool,
+    phase: f32,
+    ts: Transform,
+) {
+    let heights = if playing {
+        [
+            4.5 + 4.5 * (phase).sin().abs(),
+            5.5 + 5.5 * (phase + 1.4).sin().abs(),
+            4.0 + 5.0 * (phase + 2.7).sin().abs(),
+        ]
+    } else {
+        [4.0, 6.5, 4.0]
+    };
+    let col = if playing {
+        Color::from_rgba8(52, 211, 153, 255)
+    } else {
+        Color::from_rgba8(148, 163, 184, 210)
+    };
+    for (i, h) in heights.iter().enumerate() {
+        let bx = x + i as f32 * 4.2;
+        if let Some(bar) = rounded_rect_path(bx, cy - h / 2.0, 2.4, *h, 1.2) {
+            let mut p = Paint::default();
+            p.set_color(col);
+            p.anti_alias = true;
+            pixmap.fill_path(&bar, &p, FillRule::Winding, ts, None);
+        }
+    }
+}
+
+fn draw_play_pause_icon(
+    pixmap: &mut Pixmap,
+    cx: f32,
+    cy: f32,
+    is_playing: bool,
+    color: Color,
+    s: f32,
+    ts: Transform,
+) {
+    let mut p = Paint::default();
+    p.set_color(color);
+    p.anti_alias = true;
+    if is_playing {
+        for dx in [-2.8 * s, 1.0 * s] {
+            if let Some(r) = rounded_rect_path(cx + dx, cy - 4.6 * s, 2.0 * s, 9.2 * s, 0.9 * s) {
+                pixmap.fill_path(&r, &p, FillRule::Winding, ts, None);
+            }
+        }
+    } else {
+        let mut pb = PathBuilder::new();
+        pb.move_to(cx - 3.0 * s, cy - 4.8 * s);
+        pb.line_to(cx + 4.8 * s, cy);
+        pb.line_to(cx - 3.0 * s, cy + 4.8 * s);
+        pb.close();
+        if let Some(tri) = pb.finish() {
+            pixmap.fill_path(&tri, &p, FillRule::Winding, ts, None);
+        }
+    }
+}
+
+fn draw_skip_icon(
+    pixmap: &mut Pixmap,
+    cx: f32,
+    cy: f32,
+    next: bool,
+    color: Color,
+    ts: Transform,
+) {
+    let mut p = Paint::default();
+    p.set_color(color);
+    p.anti_alias = true;
+    let dir = if next { 1.0f32 } else { -1.0f32 };
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx - 4.2 * dir, cy - 4.2);
+    pb.line_to(cx + 2.2 * dir, cy);
+    pb.line_to(cx - 4.2 * dir, cy + 4.2);
+    pb.close();
+    if let Some(tri) = pb.finish() {
+        pixmap.fill_path(&tri, &p, FillRule::Winding, ts, None);
+    }
+    let bar_x = if next { cx + 2.8 } else { cx - 4.4 };
+    if let Some(bar) = rounded_rect_path(bar_x, cy - 4.2, 1.6, 8.4, 0.7) {
+        pixmap.fill_path(&bar, &p, FillRule::Winding, ts, None);
+    }
+}
+
 fn draw_bluetooth_icon(pixmap: &mut Pixmap, cx: f32, cy: f32, color: Color, ts: Transform) {
     let mut pb = PathBuilder::new();
     pb.move_to(cx - 4.0, cy - 3.6);
@@ -2948,6 +4004,29 @@ fn draw_mic_icon(pixmap: &mut Pixmap, cx: f32, cy: f32, slashed: bool, color: Co
         if let Some(sp) = spb.finish() {
             stroke_path(pixmap, &sp, color, 1.55, ts);
         }
+    }
+}
+
+/// Mini kapsül için net, üstü çizili kırmızı mikrofon ikonu (kayıt noktasıyla karışmaz)
+fn draw_mini_mic_muted_icon(pixmap: &mut Pixmap, cx: f32, cy: f32, color: Color, ts: Transform) {
+    if let Some(cap) = rounded_rect_path(cx - 1.9, cy - 5.2, 3.8, 6.0, 1.9) {
+        stroke_path(pixmap, &cap, color, 1.25, ts);
+    }
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx - 3.9, cy - 0.8);
+    pb.cubic_to(cx - 3.9, cy + 3.2, cx + 3.9, cy + 3.2, cx + 3.9, cy - 0.8);
+    pb.move_to(cx, cy + 2.4);
+    pb.line_to(cx, cy + 5.0);
+    pb.move_to(cx - 2.3, cy + 5.0);
+    pb.line_to(cx + 2.3, cy + 5.0);
+    if let Some(p) = pb.finish() {
+        stroke_path(pixmap, &p, color, 1.25, ts);
+    }
+    let mut spb = PathBuilder::new();
+    spb.move_to(cx - 5.2, cy - 4.8);
+    spb.line_to(cx + 5.2, cy + 4.8);
+    if let Some(sp) = spb.finish() {
+        stroke_path(pixmap, &sp, color, 1.45, ts);
     }
 }
 
@@ -3127,6 +4206,7 @@ pub fn render_preview_pngs(out_dir: &str) {
     let sink = Arc::new(A2dpSinkController::spawn(None));
     let quit_flag = Arc::new(AtomicBool::new(false));
     let updater = Arc::new(AutoUpdater::new(Arc::clone(&quit_flag)));
+    let media = Arc::new(MediaController::spawn());
     let mut st = HudState {
         hwnd: null_mut(),
         shared: HudShared {
@@ -3136,6 +4216,7 @@ pub fn render_preview_pngs(out_dir: &str) {
             ui_refresh_flag: Arc::new(AtomicBool::new(false)),
             quit_flag,
             sink: Arc::clone(&sink),
+            media: Arc::clone(&media),
             updater,
             shared_battery: Arc::new(Mutex::new(DetailedBattery::default())),
             config: Arc::new(Mutex::new(AppConfig::default())),
@@ -3153,6 +4234,8 @@ pub fn render_preview_pngs(out_dir: &str) {
         manual_peek: false,
         last_desktop_check: Instant::now(),
         lang: Lang::Tr,
+        monitor_index: 0,
+        monitor_count: 2,
         liquid_glass: true,
         glass_anim: 1.0,
         collapsed: false,
@@ -3161,6 +4244,10 @@ pub fn render_preview_pngs(out_dir: &str) {
         settings_anim: 0.0,
         startup_enabled: true,
         startup_anim: 1.0,
+        prev_connected: true,
+        auto_popup_until: None,
+        auto_popup_restore_collapsed: false,
+        low_bat_alerted: false,
         bt_status: BtStatus {
             found: true,
             name: "Redmi Buds 6 Active".to_string(),
@@ -3190,9 +4277,21 @@ pub fn render_preview_pngs(out_dir: &str) {
             last_message: None,
             version: 1,
         },
+        media_snap: MediaSnapshot {
+            has_session: true,
+            title: "Starboy (feat. Daft Punk)".to_string(),
+            artist: "The Weeknd".to_string(),
+            is_playing: true,
+            version: 1,
+        },
+        media_bar_anim: 1.0,
+        eq_phase: 1.1,
         update_state: UpdateState::UpToDate,
         volume: 0.70,
         muted: false,
+        mic_muted: true,
+        anc_mode: AncMode::Anc,
+        output_name: "Redmi Buds 6 Active Stereo".to_string(),
         busy_label: None,
         toast: None,
         async_res: Arc::new(Mutex::new(AsyncResult {
@@ -3237,16 +4336,22 @@ pub fn render_preview_pngs(out_dir: &str) {
         let _ = pixmap.save_png(path);
     };
 
-    render_one(&st, 152.0, "hud_main.png");
+    render_one(&st, 190.0, "hud_main.png");
 
     st.settings_open = true;
     st.settings_anim = 1.0;
-    render_one(&st, CANVAS_H, "hud_settings.png");
+    render_one(&st, CANVAS_H - ANC_ROW_H, "hud_settings.png");
 
+    // ANC destekli model önizlemesi (Gürültü Kontrolü görünür)
+    st.bt_status.name = "AirPods Pro 2".to_string();
+    render_one(&st, CANVAS_H, "hud_settings_anc.png");
+
+    st.bt_status.name = "Redmi Buds 6 Active".to_string();
     st.settings_open = false;
     st.settings_anim = 0.0;
     st.collapsed = true;
     st.collapse_anim = 1.0;
     render_one(&st, 64.0, "hud_collapsed.png");
+    media.shutdown();
     sink.shutdown();
 }

@@ -17,7 +17,7 @@
 [![iPhone](https://img.shields.io/badge/iPhone-A2DP%20Sink%20%26%20Shortcuts-000000?style=for-the-badge&logo=apple&logoColor=white)](#iphone-kullanımı)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-DEA584?style=for-the-badge&logo=rust&logoColor=black)](Cargo.toml)
 [![VirusTotal](https://img.shields.io/badge/VirusTotal-0%2F67%20Temiz-10B981?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
-[![Portable](https://img.shields.io/badge/Kurulumsuz-~1.4%20MB%20Tek%20EXE-2563EB?style=for-the-badge)](#indirme-ve-kurulum-releases)
+[![Portable](https://img.shields.io/badge/Kurulumsuz-~1.7%20MB%20Tek%20EXE-2563EB?style=for-the-badge)](#indirme-ve-kurulum-releases)
 
 <br/>
 
@@ -42,9 +42,9 @@ Hiçbir ek program, Rust, .NET, Python veya mağaza uygulaması kurmanıza gerek
 
 | İndirme Dosyası | Platform | Boyut | Açıklama |
 | :--- | :--- | :---: | :--- |
-| ⭐ **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~793 KB | **Ana Paket (Önerilen):** Kurulumsuz `BudsSwitcher.exe` + opsiyonel `BudsSwitcher-Android.apk` + rehberler. |
-| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~745 KB | Sadece Windows `.exe` + iPhone Sanal Multipoint & Apple Kestirmeler rehberi. |
-| **[`BudsSwitcher-Android.apk`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)** | Android 8.0 – 15 | ~53 KB | *(Tamamen opsiyonel)* Doğrudan Android telefonunuza indirip kurabileceğiniz imzalı eşlikçi uygulama. |
+| ⭐ **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~988 KB | **Ana Paket (Önerilen):** Kurulumsuz `BudsSwitcher.exe` + opsiyonel `BudsSwitcher-Android.apk` + rehberler. |
+| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~912 KB | Sadece Windows `.exe` + iPhone Sanal Multipoint & Apple Kestirmeler rehberi. |
+| **[`BudsSwitcher-Android.apk`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)** | Android 8.0 – 15 | ~80 KB | *(Tamamen opsiyonel)* Doğrudan Android telefonunuza indirip kurabileceğiniz imzalı eşlikçi uygulama. |
 
 ### Telefona Uygulama (APK) Yüklemek Zorunlu mu? Güvenli mi?
 
@@ -86,12 +86,22 @@ Hiçbir ek program, Rust, .NET, Python veya mağaza uygulaması kurmanıza gerek
   Windows'un yerleşik WinRT `AudioPlaybackConnection` API'si ile eşli **Android veya iPhone** sesini Bluetooth üzerinden doğrudan PC'ye aktarır ve kulaklığınıza miksler. Oyun (CS2, Valorant vb.), YouTube ve Discord sesleriyle **aynı anda** telefonunuzdan gelen sesleri tek kulaklıktan duyarsınız.
 - **Sol Tek (`L`), Sağ Tek (`R`) ve Şarj Kutusu (`K`) Pil Göstergesi**
   Hem Windows hem Android tarafında pasif BLE tarama ile **Google Fast Pair (`0xFE2C`)**, **Apple AirPods/Beats (`0x004C`)**, **Xiaomi (`0x038F`)** ve sistem pil metadatası üzerinden ayrı ayrı şarj durumu (ve şarj olma göstergesi) okunur.
+- **Canlı Medya Kontrolü & Equalizer (Spotify / YouTube / Chrome — Windows SMTC)**
+  PC'de müzik veya video çalarken HUD'da ve küçültülmüş mini kapsülde canlı animasyonlu ses dalgası, şarkı/sanatçı adı ve tek tıkla **Önceki / Oynat-Duraklat / Sonraki** kontrolü sunar; medya durduğunda çubuk otomatik gizlenir.
+- **Gerçek Mikrofon Susturma & Mini Kapsül Uyarı İkonu**
+  HUD'daki mikrofon tuşu Windows varsayılan mikrofonunu (WASAPI) anında susturur/açar. Panel küçültülmüşken bile mikrofon kapalıysa kapsülün sağında kırmızı üstü çizili mikrofon ikonu yanar.
+- **Oyun Güvenli Otomatik Pop-up & %20 Düşük Pil Uyarısı**
+  Kulaklık PC'ye bağlandığında veya pil %20 altına düştüğünde HUD 4 saniyeliğine otomatik açılıp geri küçülür — tam ekran oyun/uygulama açıkken asla araya girmez.
+- **ANC / Şeffaf Mod (Transparency) Kontrolü**
+  Destekleyen modellerde (AirPods Pro/Max/4 ANC, Galaxy Buds Pro/2/3/FE, Sony WF/WH-1000XM, Soundcore, Redmi/Xiaomi Buds Pro) Ayarlar'dan tek tıkla **ANC ↔ Şeffaf ↔ Kapalı** geçişi yapar; desteklemeyen modellerde bu satır otomatik gizlenir.
+- **Çoklu Monitör, Hızlı Ses Çıkışı Değiştirici & Akıllı Marka İkonları**
+  Ayarlar'dan HUD'un hangi monitörde görüneceğini seçebilir, tek tıkla **Kulaklık ↔ Hoparlör** arası geçiş yapabilir ve bağlı modele göre otomatik değişen marka/tip ikonları (AirPods, Galaxy Buds, Redmi Buds, Kafa Üstü vb.) görebilirsiniz.
 - **Doğrudan Win32 Bluetooth Kontrolü & Stereo Kalite Koruması**
-  Harici araç olmadan `BluetoothSetServiceState` ile A2DP ve HFP profillerini yönetir. Varsayılan **Sadece A2DP** modu, Windows'ta kulaklığın düşük kaliteli Hands-Free mono moduna düşmesini engeller.
+  Harici araç olmadan `BluetoothSetServiceState` ile **Müzik Modu** (yüksek kaliteli stereo) ve **Arama Modu** profilleri arasında tek tıkla geçiş yapar.
 - **Akıllı Tam Ekran Gizleme & %0 CPU Derin Uyku**
   - Masaüstünde **bir veya birden fazla küçük/orta pencere açıkken HUD görünür kalır**.
   - Yalnızca bir oyun/video **tam ekran** açıldığında veya bir pencere **ekranı kapladığında (`Maximize` / %80+ ekran alanı)** yumuşak fade+glide animasyonuyla gizlenir ve `MsgWaitForMultipleObjectsEx` çekirdek beklemesinde **%0 CPU** derin uykuya geçer.
-- **Otomatik Güncelleme & Çoklu Dil Desteği (`v1.2.0`)**
+- **Otomatik Güncelleme & Çoklu Dil Desteği (`v1.3.0`)**
   Windows sistem dilini otomatik algılar (**Türkçe / English**) ve `⚙ Ayarlar` içinden anlık dil değiştirme sunar. Dahili GitHub Releases güncelleyici sayesinde yeni sürümler tek tıkla indirilir ve güncellenir; `×` kapatma butonu uygulamayı arka planda kalmadan tamamen sonlandırır.
 - **Tek Örnek (Single-Instance) Koruması**
   `.exe` veya Android uygulaması arka arkaya tıklansa bile ikinci örnek açılmaz; mevcut çalışan HUD yumuşakça uyandırılır.
@@ -159,8 +169,11 @@ buds-switcher/
 │   ├── bluetooth.rs     # Win32 BluetoothFindFirstDevice / BluetoothSetServiceState (A2DP / HFP)
 │   ├── a2dp_sink.rs     # WinRT AudioPlaybackConnection (Android & iPhone Sanal Multipoint)
 │   ├── battery.rs       # BLE Fast Pair (0xFE2C), AirPods (0x004C), Xiaomi (0x038F) L/R/K pil okuyucu
-│   ├── audio.rs         # Win32 Core Audio COM (IAudioEndpointVolume) canlı ses kontrolü
-│   ├── desktop.rs       # Akıllı tam ekran / maximize algılama (WinEventHook + DWM)
+│   ├── audio.rs         # Win32 Core Audio COM (ses seviyesi, gerçek mikrofon mute, hızlı çıkış değiştirici)
+│   ├── media.rs         # WinRT SMTC (Spotify / YouTube / Chrome) canlı medya kontrolü
+│   ├── anc.rs           # Winsock2 Bluetooth RFCOMM ANC / Şeffaf Mod kontrolü (AirPods, Buds, Sony vb.)
+│   ├── desktop.rs       # Çoklu monitör + oyun güvenli tam ekran / maximize algılama (WinEventHook + DWM)
+│   ├── updater.rs       # Dahili GitHub Releases otomatik güncelleyici
 │   ├── http_server.rs   # Yerel ağ HTTP API (/status, /connect, /disconnect, /toggle, /sink/toggle)
 │   ├── config.rs        # buds-switcher.ini otomatik yapılandırma kaydı
 │   └── startup.rs       # Windows başlangıç (HKCU\...\Run) & pano yardımcıları

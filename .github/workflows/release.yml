@@ -26,12 +26,14 @@ jobs:
             - **`BudsSwitcher.exe`** — Standalone Windows executable (also used by the built-in Auto-Updater).
             - **`BudsSwitcher-Android.apk`** — *(Optional)* Signed native Android companion app. You do **not** need to install any phone app to use Virtual Multipoint on Windows.
 
-            **What's New in v1.2.0:**
-            - Custom high-res SVG/ICO app & system tray icon
-            - Built-in GitHub Releases Auto-Updater (with one-click update in Settings)
-            - System language auto-detection + `Türkçe / English` switcher in Settings
-            - Clean exit on `×` close button (no lingering background process)
-            - `Liquid Glass` toggle moved into Settings & local IP hidden for cleaner UI
+            **What's New in v1.3.0:**
+            - Live Media Controls & animated Equalizer on HUD and collapsed mini pill (Spotify / YouTube / Chrome via Windows SMTC)
+            - Real Windows microphone mute toggle on HUD + red slashed-mic indicator on collapsed mini pill
+            - Game-safe 4-second auto-popup on headset connect & 20% low-battery alert (never interrupts fullscreen games)
+            - Multi-monitor HUD selector in Settings & fast one-click Audio Output Switcher (Headset ↔ Speakers)
+            - ANC / Transparency / Off control for supported models (AirPods Pro/Max, Galaxy Buds Pro/2/3/FE, Sony, Soundcore, Redmi/Xiaomi Buds Pro; hidden on unsupported models)
+            - Automatic brand/type headset icons & friendlier `Music Mode / Call Mode` profile labels
+            - Larger, sharper typography across HUD, mini pill, media strip, and Settings (~1.68 MB standalone EXE)
 
             **Security:** 100% Open Source · [VirusTotal 0/67 Clean](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
 
@@ -43,12 +45,14 @@ jobs:
             - **`BudsSwitcher.exe`** — Tek başına taşınabilir Windows uygulaması (dahili Otomatik Güncelleyici tarafından da kullanılır).
             - **`BudsSwitcher-Android.apk`** — *(Tamamen opsiyonel)* PC'den uzaklaşırken telefondan tek dokunuşla geçiş yapmak isteyen Android kullanıcıları için imzalı eşlikçi uygulama. Sadece Sanal Multipoint kullanacaksanız telefona uygulama kurmanıza gerek yoktur.
 
-            **v1.2.0 Yenilikleri:**
-            - Yeni yüksek kaliteli SVG/ICO uygulama, sistem tepsisi ve Android ikonu
-            - Dahili otomatik güncelleme (GitHub Releases üzerinden tek tıkla güncelleme)
-            - Sistem dilini otomatik algılama + Ayarlar'da `Türkçe / English` dil seçimi
-            - `×` kapatma butonuna basınca görev yöneticisinde kalmadan tamamen kapanma
-            - `Liquid Glass` seçeneği Ayarlar menüsüne taşındı ve IP adresi kaldırıldı
+            **v1.3.0 Yenilikleri:**
+            - Canlı Medya Kontrolü & animasyonlu Equalizer (Spotify / YouTube / Chrome — Windows SMTC) hem HUD'da hem mini kapsülde
+            - HUD mikrofon tuşuyla gerçek Windows mikrofon susturma + mini kapsülde kırmızı üstü çizili mikrofon göstergesi
+            - Oyun güvenli 4 saniyelik otomatik bağlantı pop-up'ı ve %20 düşük pil uyarısı (tam ekran oyunlarda asla açılmaz)
+            - Çoklu monitör desteği ve tek tıkla Hızlı Ses Çıkışı Değiştirici (Kulaklık ↔ Hoparlör)
+            - Destekleyen modellerde ANC / Şeffaf Mod / Kapalı kontrolü (AirPods Pro/Max, Galaxy Buds, Sony, Soundcore, Redmi/Xiaomi Buds Pro; desteklemeyenlerde gizlenir)
+            - Cihaz adına göre otomatik marka/tip kulaklık ikonları ve sadeleştirilmiş `Müzik Modu / Arama Modu` seçimi
+            - Daha okunaklı, büyütülmüş yazı boyutları (~1.68 MB kurulumsuz tek EXE)
 
             **Güvenlik & Açık Kaynak:** [VirusTotal 0 / 67 Temiz Raporu](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
           files: |

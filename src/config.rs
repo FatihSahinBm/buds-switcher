@@ -8,6 +8,7 @@ pub struct AppConfig {
     pub hfp_enabled: bool,
     pub desktop_only: bool,
     pub liquid_glass: bool,
+    pub monitor_index: usize,
     pub language: Option<String>,
     pub auth_token: String,
     pub http_port: u16,
@@ -21,6 +22,7 @@ impl Default for AppConfig {
             hfp_enabled: false,
             desktop_only: true,
             liquid_glass: true,
+            monitor_index: 0,
             language: None, // İlk açılışta Windows sistem dili otomatik algılanır
             auth_token: "buds-switcher-2026".to_string(),
             http_port: 18765,
@@ -66,6 +68,11 @@ impl AppConfig {
                     "liquid_glass" => {
                         cfg.liquid_glass = val.eq_ignore_ascii_case("true") || val == "1"
                     }
+                    "monitor_index" => {
+                        if let Ok(idx) = val.parse::<usize>() {
+                            cfg.monitor_index = idx;
+                        }
+                    }
                     "language" if !val.is_empty() && !val.eq_ignore_ascii_case("auto") => {
                         cfg.language = Some(val.to_string())
                     }
@@ -102,6 +109,7 @@ impl AppConfig {
         out.push_str(&format!("hfp_enabled={}\n", self.hfp_enabled));
         out.push_str(&format!("desktop_only={}\n", self.desktop_only));
         out.push_str(&format!("liquid_glass={}\n", self.liquid_glass));
+        out.push_str(&format!("monitor_index={}\n", self.monitor_index));
         out.push_str(&format!(
             "language={}\n",
             self.language.as_deref().unwrap_or("auto")

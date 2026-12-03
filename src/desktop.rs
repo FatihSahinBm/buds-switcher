@@ -7,7 +7,8 @@ use windows_sys::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST,
 };
 use windows_sys::Win32::UI::Accessibility::{
     SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK,
@@ -263,4 +264,96 @@ pub fn should_show_hud_in_smart_mode(hud_hwnd: HWND) -> bool {
 
         !ctx.found_fullscreen
     }
+}
+
+/// Tam ekran oyun (Direct3D/Vulkan/OpenGL veya çerçevesiz tam ekran) ya da sunum modu aktif mi?
+/// Otomatik bağlanma pop-up'ı ve düşük pil uyarısı oyundayken kullanıcıyı kesinlikle bölmez.
+pub fn is_fullscreen_or_game_active(hud_hwnd: HWND) -> bool {
+    unsafe {
+        let mut quns: i32 = 0;
+        if SHQueryUserNotificationState(&mut quns) == 0 {
+            if quns == QUNS_RUNNING_D3D_FULL_SCREEN
+                || quns == QUNS_PRESENTATION_MODE
+                || quns == QUNS_BUSY
+            {
+                return true;
+            }
+        }
+
+        let fg = GetForegroundWindow();
+        if fg.is_null() || fg == hud_hwnd || IsIconic(fg) != 0 {
+            return false;
+        }
+        let cls = window_class_name(fg);
+        if cls.is_empty() || is_shell_or_desktop_class(&cls) {
+            return false;
+        }
+
+        let hmon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(hmon, &mut mi) == 0 {
+            return false;
+        }
+        let rect = match get_visual_rect(fg) {
+            Some(r) => r,
+            None => return false,
+        };
+
+        let mon_w = (mi.rcMonitor.right - mi.rcMonitor.left).max(1);
+        let mon_h = (mi.rcMonitor.bottom - mi.rcMonitor.top).max(1);
+        let win_w = (rect.right - rect.left).max(0);
+        let win_h = (rect.bottom - rect.top).max(0);
+
+        // Görev çubuğu dahil monitörün neredeyse tamamını kaplayan çerçevesiz tam ekran oyun/video
+        win_w >= (mon_w as f32 * 0.96) as i32 && win_h >= (mon_h as f32 * 0.96) as i32
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MonitorInfo {
+    pub work_left: i32,
+    pub work_top: i32,
+    pub work_width: i32,
+    pub is_primary: bool,
+}
+
+unsafe extern "system" fn enum_monitors_proc(
+    hmon: HMONITOR,
+    _hdc: HDC,
+    _rect: *mut RECT,
+    lparam: LPARAM,
+) -> BOOL {
+    let list = &mut *(lparam as *mut Vec<MonitorInfo>);
+    let mut mi: MONITORINFO = std::mem::zeroed();
+    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(hmon, &mut mi) != 0 {
+        let is_primary = (mi.dwFlags & 1) != 0; // MONITORINFOF_PRIMARY
+        list.push(MonitorInfo {
+            work_left: mi.rcWork.left,
+            work_top: mi.rcWork.top,
+            work_width: (mi.rcWork.right - mi.rcWork.left).max(320),
+            is_primary,
+        });
+    }
+    1
+}
+
+/// Bağlı tüm monitörleri döndürür (Ana monitör her zaman 0. indekstedir).
+pub fn list_monitors() -> Vec<MonitorInfo> {
+    let mut list: Vec<MonitorInfo> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            null_mut(),
+            std::ptr::null(),
+            Some(enum_monitors_proc),
+            &mut list as *mut Vec<MonitorInfo> as LPARAM,
+        );
+    }
+    list.sort_by(|a, b| {
+        b.is_primary
+            .cmp(&a.is_primary)
+            .then_with(|| a.work_left.cmp(&b.work_left))
+    });
+    list
 }
