@@ -1,0 +1,7 @@
+/target/
+/android/build/
+/android/*.keystore
+*.ini
+*.log
+.DS_Store
+Thumbs.db
