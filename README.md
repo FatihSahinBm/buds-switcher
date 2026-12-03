@@ -1,5 +1,9 @@
 <div align="center">
 
+**🌐 Dil / Language:** **🇹🇷 Türkçe** · [🇺🇸 **English**](README.en.md)
+
+<br/>
+
 <img src="assets/buds.png" alt="Buds Switcher" width="110" style="border-radius: 24px;" />
 
 # Buds Switcher
