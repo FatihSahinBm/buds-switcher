@@ -23,7 +23,11 @@ jobs:
             ## İndirme Seçenekleri
             - **`BudsSwitcher-Windows-iPhone.zip`** — Windows 10/11 + iPhone kullanıcıları için kurulumsuz paket (`BudsSwitcher.exe` + iPhone Sanal Multipoint & Kestirmeler rehberi).
             - **`BudsSwitcher-Windows-iPhone-Android.zip`** — Tam taşınabilir paket (Windows `.exe` + Android `.apk` + iPhone & Android rehberleri).
-            - **`BudsSwitcher-Android.apk`** — Doğrudan Android telefonunuza indirip kurabileceğiniz imzalı eşlikçi uygulama.
+            - **`BudsSwitcher-Android.apk`** — *(Tamamen opsiyonel)* PC'den uzaklaşırken telefondan tek dokunuşla geçiş yapmak isteyen Android kullanıcıları için imzalı eşlikçi uygulama. Sadece Sanal Multipoint kullanacaksanız telefona uygulama kurmanıza gerek yoktur.
+
+            ### Güvenlik & Açık Kaynak
+            - **VirusTotal (`BudsSwitcher-Windows-iPhone-Android.zip`):** [0 / 67 Temiz Raporu](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
+            - Tüm Windows (Rust) ve Android (Java) kaynak kodları bu repoda açıkça incelemeye açıktır.
 
             ### Öne Çıkanlar
             - **Sanal Multipoint (A2DP Sink):** iPhone veya Android sesini sıfır kurulumla PC kulaklığınıza aktarın (`Ctrl + Alt + I`).

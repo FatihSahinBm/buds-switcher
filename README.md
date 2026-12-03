@@ -12,6 +12,7 @@
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/FatihSahinBm/buds-switcher/releases)
 [![iPhone](https://img.shields.io/badge/iPhone-A2DP%20Sink%20%26%20Shortcuts-000000?style=for-the-badge&logo=apple&logoColor=white)](#iphone-kullanımı)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-DEA584?style=for-the-badge&logo=rust&logoColor=black)](Cargo.toml)
+[![VirusTotal](https://img.shields.io/badge/VirusTotal-0%2F67%20Temiz-10B981?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
 [![Portable](https://img.shields.io/badge/Kurulumsuz-~1.4%20MB%20Tek%20EXE-2563EB?style=for-the-badge)](#indirme-ve-kurulum-releases)
 
 <br/>
@@ -39,7 +40,18 @@ Hiçbir ek program, Rust, .NET, Python veya mağaza uygulaması kurmanıza gerek
 | :--- | :--- | :---: | :--- |
 | **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~745 KB | Sadece Windows `.exe` + iPhone Sanal Multipoint & Apple Kestirmeler rehberi (temiz paket). |
 | **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~793 KB | Tam taşınabilir paket (`BudsSwitcher.exe` + `BudsSwitcher-Android.apk` + rehberler). |
-| **[`BudsSwitcher-Android.apk`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)** | Android 8.0 – 15 | ~53 KB | Doğrudan Android telefonunuza indirip kurabileceğiniz imzalı eşlikçi uygulama. |
+| **[`BudsSwitcher-Android.apk`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)** | Android 8.0 – 15 | ~53 KB | *(Tamamen opsiyonel)* Doğrudan Android telefonunuza indirip kurabileceğiniz imzalı eşlikçi uygulama. |
+
+### Telefona Uygulama (APK) Yüklemek Zorunlu mu? Güvenli mi?
+
+> **Kısa Cevap: Hayır, telefona (Android veya iPhone) hiçbir uygulama yüklemeniz gerekmez!**
+
+- **Sadece `BudsSwitcher.exe` Yeterlidir:** Bilgisayar başındayken **Sanal Multipoint** (`Ctrl + Alt + I` veya HUD'daki yeşil telefon ikonu) özelliğini kullanmak için telefonunuzu Windows Bluetooth ayarlarından normal şekilde eşleştirmeniz yeterlidir. Telefona hiçbir uygulama kurmadan hem Android hem iPhone sesi PC üzerinden kulaklığınıza gelir.
+- **Neden `BudsSwitcher-Android.apk` Eklendi? (Tamamen Opsiyonel):** Bilgisayar başından kalkıp başka odaya giderken PC'ye dokunmadan telefon ekranından tek dokunuşla *"PC'den kes → telefona bağla"* yapmak, uzaktan PC Sanal Multipoint'i açıp kapatmak veya telefon ekranından Sol/Sağ/Kutu şarjına bakmak isteyen Android kullanıcıları için isteğe bağlı kolaylık olarak eklenmiştir. İhtiyacınız yoksa `.apk` dosyasını hiç kurmadan silebilirsiniz.
+- **%100 Açık Kaynak & VirusTotal Doğrulaması (`0 / 67 Temiz`):**
+  - Hem Windows ([`src/`](src/)) hem Android ([`android/src/`](android/src/com/budsswitcher/app/MainActivity.java)) kaynak kodlarının tamamı bu repoda açıktır; dışarıya hiçbir veri/telemetri gönderilmez (ağ trafiği yalnızca yerel Wi-Fi içindedir).
+  - **VirusTotal Raporu (`BudsSwitcher-Windows-iPhone-Android.zip`):** [**0 / 67 Temiz — Raporu Görüntüle**](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
+  - **SHA-256:** `713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382`
 
 ---
 
