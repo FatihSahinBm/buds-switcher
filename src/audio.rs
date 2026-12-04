@@ -95,6 +95,7 @@ struct IMMDeviceEnumeratorVtbl {
     base: IUnknownVtbl,
     enum_audio_endpoints: unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> HRESULT,
     get_default_audio_endpoint: unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> HRESULT,
+    get_device: unsafe extern "system" fn(*mut c_void, *const u16, *mut *mut c_void) -> HRESULT,
 }
 
 #[repr(C)]
@@ -160,10 +161,54 @@ pub struct AudioState {
     pub muted: bool,
 }
 
-unsafe fn release_com(ptr: *mut c_void) {
+pub(crate) unsafe fn release_com(ptr: *mut c_void) {
     if !ptr.is_null() {
         let vtbl = *(ptr as *const *const IUnknownVtbl);
         ((*vtbl).release)(ptr);
+    }
+}
+
+/// Belirli bir MMDevice ID'sini aktif `IMMDevice*` olarak açar (arayan `release_com` ile serbest bırakır).
+pub(crate) unsafe fn open_mmdevice_by_id(device_id: &str) -> *mut c_void {
+    if device_id.is_empty() {
+        return null_mut();
+    }
+    let mut enumerator: *mut c_void = null_mut();
+    if CoCreateInstance(
+        &CLSID_MM_DEVICE_ENUMERATOR,
+        null_mut(),
+        CLSCTX_ALL,
+        &IID_IMM_DEVICE_ENUMERATOR,
+        &mut enumerator,
+    ) < 0
+        || enumerator.is_null()
+    {
+        return null_mut();
+    }
+    let enum_vtbl = &*(*(enumerator as *const *const IMMDeviceEnumeratorVtbl));
+    let wide: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut dev: *mut c_void = null_mut();
+    let hr = (enum_vtbl.get_device)(enumerator, wide.as_ptr(), &mut dev);
+    release_com(enumerator);
+    if hr >= 0 {
+        dev
+    } else {
+        null_mut()
+    }
+}
+
+/// Verilen `IMMDevice*` üzerinde istenen COM arayüzünü (ör. `IAudioClient`) etkinleştirir.
+pub(crate) unsafe fn activate_mmdevice(device: *mut c_void, iid: &GUID) -> *mut c_void {
+    if device.is_null() {
+        return null_mut();
+    }
+    let dev_vtbl = &*(*(device as *const *const IMMDeviceVtbl));
+    let mut out: *mut c_void = null_mut();
+    let hr = (dev_vtbl.activate)(device, iid, CLSCTX_ALL, null_mut(), &mut out);
+    if hr >= 0 {
+        out
+    } else {
+        null_mut()
     }
 }
 
@@ -348,8 +393,27 @@ unsafe fn read_device_friendly_name(dev: *mut c_void) -> String {
     name
 }
 
-/// Windows'ta aktif tüm ses çıkış cihazlarını (Kulaklık, Hoparlör, Monitör) listeler.
-pub fn list_audio_outputs() -> Vec<AudioOutputDevice> {
+/// Sanal ses kablosu / sanal mikrofon uç noktalarını fiziksel donanımdan ayırır.
+pub fn is_virtual_audio_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("vb-audio")
+        || lower.contains("cable input")
+        || lower.contains("cable output")
+        || lower.contains("voicemeeter")
+        || lower.contains("virtual audio cable")
+        || lower.contains("krisp")
+        || lower.contains("nvidia broadcast")
+}
+
+#[derive(Clone, Debug)]
+pub struct VirtualCablePair {
+    pub render_id: String,
+    pub capture_id: String,
+    #[allow(dead_code)]
+    pub label: String,
+}
+
+fn list_audio_endpoints(data_flow: u32, default_role: u32) -> Vec<AudioOutputDevice> {
     let mut out = Vec::new();
     unsafe {
         let _ = CoInitializeEx(null_mut(), COINIT_APARTMENTTHREADED as u32);
@@ -371,8 +435,19 @@ pub fn list_audio_outputs() -> Vec<AudioOutputDevice> {
 
         let mut default_id = String::new();
         let mut def_dev: *mut c_void = null_mut();
-        if (enum_vtbl.get_default_audio_endpoint)(enumerator, E_RENDER, E_MULTIMEDIA, &mut def_dev)
+        if (enum_vtbl.get_default_audio_endpoint)(enumerator, data_flow, default_role, &mut def_dev)
             >= 0
+            && !def_dev.is_null()
+        {
+            default_id = read_device_id(def_dev);
+            release_com(def_dev);
+        } else if default_role != E_MULTIMEDIA
+            && (enum_vtbl.get_default_audio_endpoint)(
+                enumerator,
+                data_flow,
+                E_MULTIMEDIA,
+                &mut def_dev,
+            ) >= 0
             && !def_dev.is_null()
         {
             default_id = read_device_id(def_dev);
@@ -380,7 +455,7 @@ pub fn list_audio_outputs() -> Vec<AudioOutputDevice> {
         }
 
         let mut coll: *mut c_void = null_mut();
-        if (enum_vtbl.enum_audio_endpoints)(enumerator, E_RENDER, DEVICE_STATE_ACTIVE, &mut coll)
+        if (enum_vtbl.enum_audio_endpoints)(enumerator, data_flow, DEVICE_STATE_ACTIVE, &mut coll)
             >= 0
             && !coll.is_null()
         {
@@ -412,14 +487,141 @@ pub fn list_audio_outputs() -> Vec<AudioOutputDevice> {
     out
 }
 
+/// Windows'ta aktif tüm fiziksel ses çıkış cihazlarını (Kulaklık, Hoparlör, Monitör) listeler.
+/// Sanal ses kablosu girişlerini (`CABLE Input` vb.) dışarıda tutar.
+pub fn list_audio_outputs() -> Vec<AudioOutputDevice> {
+    list_audio_endpoints(E_RENDER, E_MULTIMEDIA)
+        .into_iter()
+        .filter(|d| !is_virtual_audio_name(&d.name))
+        .collect()
+}
+
+/// Windows'ta aktif tüm kayıt (mikrofon) uç noktalarını listeler.
+pub fn list_audio_inputs() -> Vec<AudioOutputDevice> {
+    list_audio_endpoints(E_CAPTURE, E_COMMUNICATIONS)
+}
+
+/// Şu anki varsayılan kayıt (mikrofon) cihazını döndürür.
+pub fn get_default_capture_device() -> Option<AudioOutputDevice> {
+    list_audio_inputs().into_iter().find(|d| d.is_default)
+}
+
+/// Şu anki varsayılan fiziksel ses çıkış cihazını döndürür ("Kendini Dinle" testi için).
+pub fn get_default_physical_output_device() -> Option<AudioOutputDevice> {
+    let list = list_audio_outputs();
+    list.iter()
+        .find(|d| d.is_default)
+        .cloned()
+        .or_else(|| list.into_iter().next())
+}
+
+/// Geri besleme (feedback) oluşmaması için asla sanal kablo seçmeden en uygun fiziksel mikrofonu bulur.
+pub fn find_best_physical_mic(saved_id: Option<&str>) -> Option<AudioOutputDevice> {
+    let inputs = list_audio_inputs();
+    // 1. Mevcut varsayılan mikrofon zaten fiziksel ise onu kullan
+    if let Some(def) = inputs
+        .iter()
+        .find(|d| d.is_default && !is_virtual_audio_name(&d.name))
+    {
+        return Some(def.clone());
+    }
+    // 2. Varsayılan sanal mikrofonsa daha önce kaydedilen fiziksel mikrofonu bul
+    if let Some(sid) = saved_id {
+        if let Some(saved) = inputs
+            .iter()
+            .find(|d| d.id.eq_ignore_ascii_case(sid) && !is_virtual_audio_name(&d.name))
+        {
+            return Some(saved.clone());
+        }
+    }
+    // 3. Yedek: İlk aktif fiziksel mikrofon
+    inputs
+        .into_iter()
+        .find(|d| !is_virtual_audio_name(&d.name))
+}
+
+/// Sistemde kurulu WHQL imzalı sanal ses kablosu çiftini (Render -> Capture) otomatik algılar.
+/// Öncelik: VB-CABLE -> VoiceMeeter -> Virtual Audio Cable (VAC).
+pub fn find_virtual_cable_pair() -> Option<VirtualCablePair> {
+    let renders = list_audio_endpoints(E_RENDER, E_MULTIMEDIA);
+    let captures = list_audio_endpoints(E_CAPTURE, E_COMMUNICATIONS);
+
+    // 1. Standart VB-CABLE ("CABLE Input" <-> "CABLE Output")
+    let vb_render = renders
+        .iter()
+        .find(|d| {
+            let l = d.name.to_ascii_lowercase();
+            l.contains("cable input") && !l.contains("cable-a") && !l.contains("cable-b")
+        })
+        .or_else(|| {
+            renders
+                .iter()
+                .find(|d| d.name.to_ascii_lowercase().contains("cable input"))
+        });
+    let vb_capture = captures
+        .iter()
+        .find(|d| {
+            let l = d.name.to_ascii_lowercase();
+            l.contains("cable output") && !l.contains("cable-a") && !l.contains("cable-b")
+        })
+        .or_else(|| {
+            captures
+                .iter()
+                .find(|d| d.name.to_ascii_lowercase().contains("cable output"))
+        });
+    if let (Some(r), Some(c)) = (vb_render, vb_capture) {
+        return Some(VirtualCablePair {
+            render_id: r.id.clone(),
+            capture_id: c.id.clone(),
+            label: "VB-CABLE".to_string(),
+        });
+    }
+
+    // 2. VoiceMeeter (VB-Audio)
+    let vm_render = renders.iter().find(|d| {
+        let l = d.name.to_ascii_lowercase();
+        l.contains("voicemeeter input") && !l.contains("aux")
+    });
+    let vm_capture = captures.iter().find(|d| {
+        let l = d.name.to_ascii_lowercase();
+        (l.contains("voicemeeter out") || l.contains("voicemeeter output")) && !l.contains("aux")
+    });
+    if let (Some(r), Some(c)) = (vm_render, vm_capture) {
+        return Some(VirtualCablePair {
+            render_id: r.id.clone(),
+            capture_id: c.id.clone(),
+            label: "VoiceMeeter".to_string(),
+        });
+    }
+
+    // 3. Virtual Audio Cable (Line 1)
+    let vac_render = renders.iter().find(|d| {
+        let l = d.name.to_ascii_lowercase();
+        l.contains("virtual audio cable") && l.contains("line 1")
+    });
+    let vac_capture = captures.iter().find(|d| {
+        let l = d.name.to_ascii_lowercase();
+        l.contains("virtual audio cable") && l.contains("line 1")
+    });
+    if let (Some(r), Some(c)) = (vac_render, vac_capture) {
+        return Some(VirtualCablePair {
+            render_id: r.id.clone(),
+            capture_id: c.id.clone(),
+            label: "VAC Line 1".to_string(),
+        });
+    }
+
+    None
+}
+
 pub fn get_default_output_name() -> Option<String> {
-    list_audio_outputs()
+    list_audio_endpoints(E_RENDER, E_MULTIMEDIA)
         .into_iter()
         .find(|d| d.is_default)
         .map(|d| d.name)
 }
 
-/// Windows varsayılan ses çıkış cihazını (Kulaklık <-> Hoparlör) doğrudan COM IPolicyConfig ile değiştirir.
+/// Windows varsayılan ses uç noktasını (hem çıkış hem giriş/mikrofon ID'si için) COM IPolicyConfig ile değiştirir.
 pub fn set_default_audio_output(device_id: &str) -> bool {
     if device_id.is_empty() {
         return false;
@@ -450,7 +652,12 @@ pub fn set_default_audio_output(device_id: &str) -> bool {
     }
 }
 
-/// Bir sonraki aktif ses çıkışına (Kulaklık <-> Hoparlör / Monitör) geçer.
+/// Windows varsayılan mikrofonunu (Console + Multimedia + Communications) değiştirir.
+pub fn set_default_capture_device(device_id: &str) -> bool {
+    set_default_audio_output(device_id)
+}
+
+/// Bir sonraki aktif fiziksel ses çıkışına (Kulaklık <-> Hoparlör / Monitör) geçer.
 pub fn cycle_audio_output() -> Option<AudioOutputDevice> {
     let list = list_audio_outputs();
     if list.len() < 2 {
@@ -462,5 +669,41 @@ pub fn cycle_audio_output() -> Option<AudioOutputDevice> {
         Some(next.clone())
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn virtual_audio_name_detection_is_accurate() {
+        assert!(is_virtual_audio_name("CABLE Input (VB-Audio Virtual Cable)"));
+        assert!(is_virtual_audio_name("CABLE Output (VB-Audio Virtual Cable)"));
+        assert!(is_virtual_audio_name("VoiceMeeter Input (VB-Audio VoiceMeeter VAIO)"));
+        assert!(is_virtual_audio_name("Line 1 (Virtual Audio Cable)"));
+        assert!(is_virtual_audio_name("Krisp Microphone"));
+        assert!(is_virtual_audio_name("Microphone (NVIDIA Broadcast)"));
+
+        assert!(!is_virtual_audio_name("Redmi Buds 6 Active Stereo"));
+        assert!(!is_virtual_audio_name("Realtek(R) Audio"));
+        assert!(!is_virtual_audio_name("HyperX QuadCast S"));
+        assert!(!is_virtual_audio_name("Microphone Array (Intel Smart Sound)"));
+    }
+
+    #[test]
+    fn live_audio_device_enumeration_does_not_crash() {
+        let outs = list_audio_outputs();
+        let ins = list_audio_inputs();
+        let cable = find_virtual_cable_pair();
+        let best_mic = find_best_physical_mic(None);
+        println!("Physical outputs ({}): {:?}", outs.len(), outs.iter().map(|d| &d.name).collect::<Vec<_>>());
+        println!("Capture inputs ({}): {:?}", ins.len(), ins.iter().map(|d| &d.name).collect::<Vec<_>>());
+        println!("Best physical mic: {:?}", best_mic.as_ref().map(|d| &d.name));
+        println!("Virtual cable pair: {:?}", cable.as_ref().map(|c| &c.label));
+        assert!(outs.iter().all(|d| !is_virtual_audio_name(&d.name)));
+        if let Some(ref m) = best_mic {
+            assert!(!is_virtual_audio_name(&m.name));
+        }
     }
 }

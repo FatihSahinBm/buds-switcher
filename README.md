@@ -17,7 +17,7 @@
 [![iPhone](https://img.shields.io/badge/iPhone-A2DP%20Sink%20%26%20Shortcuts-000000?style=for-the-badge&logo=apple&logoColor=white)](#iphone-kullanımı)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-DEA584?style=for-the-badge&logo=rust&logoColor=black)](Cargo.toml)
 [![VirusTotal](https://img.shields.io/badge/VirusTotal-0%2F67%20Temiz-10B981?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
-[![Portable](https://img.shields.io/badge/Kurulumsuz-~1.7%20MB%20Tek%20EXE-2563EB?style=for-the-badge)](#indirme-ve-kurulum-releases)
+[![Portable](https://img.shields.io/badge/Kurulumsuz-~2.6%20MB%20Tek%20EXE-2563EB?style=for-the-badge)](#indirme-ve-kurulum-releases)
 
 <br/>
 
@@ -42,8 +42,8 @@ Hiçbir ek program, Rust, .NET, Python veya mağaza uygulaması kurmanıza gerek
 
 | İndirme Dosyası | Platform | Boyut | Açıklama |
 | :--- | :--- | :---: | :--- |
-| ⭐ **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~988 KB | **Ana Paket (Önerilen):** Kurulumsuz `BudsSwitcher.exe` + opsiyonel `BudsSwitcher-Android.apk` + rehberler. |
-| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~912 KB | Sadece Windows `.exe` + iPhone Sanal Multipoint & Apple Kestirmeler rehberi. |
+| ⭐ **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~1.33 MB | **Ana Paket (Önerilen):** Kurulumsuz `BudsSwitcher.exe` + opsiyonel `BudsSwitcher-Android.apk` + rehberler. |
+| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~1.26 MB | Sadece Windows `.exe` + iPhone Sanal Multipoint & Apple Kestirmeler rehberi. |
 | **[`BudsSwitcher-Android.apk`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)** | Android 8.0 – 15 | ~80 KB | *(Tamamen opsiyonel)* Doğrudan Android telefonunuza indirip kurabileceğiniz imzalı eşlikçi uygulama. |
 
 ### Telefona Uygulama (APK) Yüklemek Zorunlu mu? Güvenli mi?
@@ -82,6 +82,8 @@ Hiçbir ek program, Rust, .NET, Python veya mağaza uygulaması kurmanıza gerek
 
 ## Öne Çıkan Özellikler
 
+- **Sistem Çapında AI Mikrofon Gürültü Engelleme (`Yok | Orta | Yüksek`)**
+  Discord, Valorant, CS2, Zoom, Chrome ve OBS dahil tüm Windows uygulamalarında çalışan Krisp benzeri saf Rust **RNNoise** motoru + yumuşak VAD gürültü kapısı (-24 dB Orta / -37 dB Yüksek). Kapalıyken `%0 CPU`, açıkken yalnızca `~%1–2 CPU` kullanır; ilk kullanımda ücretsiz Microsoft imzalı VB-CABLE sürücüsünü onayınızla otomatik kurar ve uygulamadan çıkıldığında orijinal mikrofonunuzu otomatik geri yükler.
 - **Sanal Multipoint (Bluetooth A2DP Sink — Sıfır URL, Sıfır Kestirme)**
   Windows'un yerleşik WinRT `AudioPlaybackConnection` API'si ile eşli **Android veya iPhone** sesini Bluetooth üzerinden doğrudan PC'ye aktarır ve kulaklığınıza miksler. Oyun (CS2, Valorant vb.), YouTube ve Discord sesleriyle **aynı anda** telefonunuzdan gelen sesleri tek kulaklıktan duyarsınız.
 - **Sol Tek (`L`), Sağ Tek (`R`) ve Şarj Kutusu (`K`) Pil Göstergesi**

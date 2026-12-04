@@ -6,6 +6,7 @@ mod audio;
 mod battery;
 mod bluetooth;
 mod config;
+mod denoise;
 mod desktop;
 mod http_server;
 mod hud;
@@ -37,6 +38,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::a2dp_sink::A2dpSinkController;
 use crate::battery::DetailedBattery;
 use crate::config::AppConfig;
+use crate::denoise::DenoiseController;
 use crate::desktop::DesktopEventHooks;
 use crate::http_server::start_http_server;
 use crate::hud::{HudController, HudShared, WM_APP_WAKE_HUD};
@@ -132,6 +134,9 @@ fn main() {
     // 2b. Windows SMTC Canlı Medya Kontrolü (Spotify / YouTube / Chrome)
     let media = Arc::new(MediaController::spawn());
 
+    // 2c. Sistem Çapında AI Mikrofon Gürültü Engelleme (Yok / Orta / Yüksek)
+    let denoise = Arc::new(DenoiseController::new(Arc::clone(&shared_cfg)));
+
     // 3. İsteğe bağlı yerel HTTP sunucusu
     start_http_server(
         Arc::clone(&bt_lock),
@@ -157,6 +162,7 @@ fn main() {
         quit_flag: Arc::clone(&quit_flag),
         sink: Arc::clone(&sink),
         media: Arc::clone(&media),
+        denoise: Arc::clone(&denoise),
         updater: Arc::clone(&updater),
         shared_battery: Arc::clone(&shared_battery),
         config: Arc::clone(&shared_cfg),
@@ -340,6 +346,7 @@ fn main() {
 
         // Çarpıya basıldıysa, menüden Çıkış seçildiyse veya güncelleme hazırlandıysa TAMAMEN KAPAN
         if quit_flag.load(Ordering::Acquire) {
+            denoise.shutdown();
             sink.shutdown();
             media.shutdown();
             if let Some(ref h) = hud {

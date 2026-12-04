@@ -26,16 +26,14 @@ jobs:
             - **`BudsSwitcher.exe`** — Standalone Windows executable (also used by the built-in Auto-Updater).
             - **`BudsSwitcher-Android.apk`** — *(Optional)* Signed native Android companion app. You do **not** need to install any phone app to use Virtual Multipoint on Windows.
 
-            **What's New in v1.3.0:**
-            - Live Media Controls & animated Equalizer on HUD and collapsed mini pill (Spotify / YouTube / Chrome via Windows SMTC)
-            - Real Windows microphone mute toggle on HUD + red slashed-mic indicator on collapsed mini pill
-            - Game-safe 4-second auto-popup on headset connect & 20% low-battery alert (never interrupts fullscreen games)
-            - Multi-monitor HUD selector in Settings & fast one-click Audio Output Switcher (Headset ↔ Speakers)
-            - ANC / Transparency / Off control for supported models (AirPods Pro/Max, Galaxy Buds Pro/2/3/FE, Sony, Soundcore, Redmi/Xiaomi Buds Pro; hidden on unsupported models)
-            - Automatic brand/type headset icons & friendlier `Music Mode / Call Mode` profile labels
-            - Larger, sharper typography across HUD, mini pill, media strip, and Settings (~1.68 MB standalone EXE)
+            **What's New in v1.4.0:**
+            - **System-Wide AI Microphone Noise Suppression (`Off | Med | High`):** Krisp-style real-time microphone noise cancellation powered by pure-Rust RNNoise (`nnnoiseless`) + VAD-guided soft noise gate (-24 dB Medium / -37 dB High), working across Discord, Valorant, CS2, Zoom, Chrome, and OBS with ~1–2% CPU active and 0% CPU when Off.
+            - **One-Time Guided Setup & Crash-Safe Auto-Restore:** Clicking `Med` or `High` for the first time explains and automatically sets up the free WHQL-signed VB-CABLE virtual audio driver in the background (anti-cheat safe, preserves your speaker output, and automatically restores your physical microphone on Off, exit, Windows shutdown, or crash recovery).
+            - **Mini Pill AI Waveform Indicator:** Separate rounded voice-waveform icon on the collapsed mini pill when AI noise suppression is active, alongside the red slashed-mic mute indicator.
+            - **Larger, Sharper Typography:** Bigger, effortlessly readable text across the entire HUD, mini pill, media bar, and Settings (~2.6 MB standalone portable EXE).
+            - **Seamless In-App Auto-Update:** Users on `v1.3.0` or earlier can update directly via Settings → **Update v1.4.0**.
 
-            **Security:** 100% Open Source · [VirusTotal 0/67 Clean](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
+            **Security:** 100% Open Source · Pure Rust & Win32/WASAPI/COM (Zero PowerShell)
 
             ---
 
@@ -45,16 +43,14 @@ jobs:
             - **`BudsSwitcher.exe`** — Tek başına taşınabilir Windows uygulaması (dahili Otomatik Güncelleyici tarafından da kullanılır).
             - **`BudsSwitcher-Android.apk`** — *(Tamamen opsiyonel)* PC'den uzaklaşırken telefondan tek dokunuşla geçiş yapmak isteyen Android kullanıcıları için imzalı eşlikçi uygulama. Sadece Sanal Multipoint kullanacaksanız telefona uygulama kurmanıza gerek yoktur.
 
-            **v1.3.0 Yenilikleri:**
-            - Canlı Medya Kontrolü & animasyonlu Equalizer (Spotify / YouTube / Chrome — Windows SMTC) hem HUD'da hem mini kapsülde
-            - HUD mikrofon tuşuyla gerçek Windows mikrofon susturma + mini kapsülde kırmızı üstü çizili mikrofon göstergesi
-            - Oyun güvenli 4 saniyelik otomatik bağlantı pop-up'ı ve %20 düşük pil uyarısı (tam ekran oyunlarda asla açılmaz)
-            - Çoklu monitör desteği ve tek tıkla Hızlı Ses Çıkışı Değiştirici (Kulaklık ↔ Hoparlör)
-            - Destekleyen modellerde ANC / Şeffaf Mod / Kapalı kontrolü (AirPods Pro/Max, Galaxy Buds, Sony, Soundcore, Redmi/Xiaomi Buds Pro; desteklemeyenlerde gizlenir)
-            - Cihaz adına göre otomatik marka/tip kulaklık ikonları ve sadeleştirilmiş `Müzik Modu / Arama Modu` seçimi
-            - Daha okunaklı, büyütülmüş yazı boyutları (~1.68 MB kurulumsuz tek EXE)
+            **v1.4.0 Yenilikleri:**
+            - **Sistem Çapında AI Mikrofon Gürültü Engelleme (`Yok | Orta | Yüksek`):** Discord, Valorant, CS2, Zoom, Chrome ve OBS dahil tüm uygulamalarda çalışan Krisp benzeri saf Rust RNNoise + yumuşak VAD gürültü kapısı (-24 dB Orta / -37 dB Yüksek; kapalıyken %0 CPU, açıkken ~%1–2 CPU).
+            - **İlk Sefere Mahsus Otomatik Kurulum & Güvenli Geri Yükleme:** `Orta` veya `Yüksek` ilk kez seçildiğinde kullanıcıya bilgi vererek ücretsiz WHQL imzalı VB-CABLE sürücüsünü arka planda otomatik kurar (anti-cheat uyumlu, hoparlör çıkışını korur; `Yok` seçildiğinde, uygulamadan çıkıldığında veya Windows kapanırken eski fiziksel mikrofonu otomatik geri yükler).
+            - **Mini Kapsül AI Ses Dalgası İkonu:** Gürültü engelleme açıkken üst mini kapsülde mikrofon kapatma ikonundan ayrı özel ses dalgası göstergesi.
+            - **Daha Büyük, Rahat Okunur Yazılar:** HUD, mini kapsül, medya çubuğu ve Ayarlar genelinde büyütülmüş keskin tipografi (~2.6 MB tek taşınabilir EXE).
+            - **Tek Tıkla Otomatik Güncelleme:** Eski sürümde (`v1.3.0` ve öncesi) olan kullanıcılar Ayarlar → **Güncelle v1.4.0** butonuna basarak doğrudan güncelleyebilir.
 
-            **Güvenlik & Açık Kaynak:** [VirusTotal 0 / 67 Temiz Raporu](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
+            **Güvenlik & Açık Kaynak:** %100 Açık Kaynak · Saf Rust & Yerel Win32/WASAPI/COM (Sıfır PowerShell)
           files: |
             releases/BudsSwitcher-Windows-iPhone-Android.zip
             releases/BudsSwitcher-Windows-iPhone.zip

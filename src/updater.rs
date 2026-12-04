@@ -17,7 +17,7 @@ use windows_sys::Win32::Networking::WinHttp::{
 
 use crate::startup::to_wide_null;
 
-pub const APP_VERSION: &str = "1.3.0";
+pub const APP_VERSION: &str = "1.4.0";
 const RELEASES_API_URL: &str =
     "https://api.github.com/repos/FatihSahinBm/buds-switcher/releases/latest";
 const FALLBACK_EXE_URL: &str =
@@ -197,7 +197,7 @@ fn perform_self_update(download_url: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn winhttp_get_bytes(url: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn winhttp_get_bytes(url: &str) -> Result<Vec<u8>, String> {
     let url_w = to_wide_null(url);
     unsafe {
         let mut host_buf = [0u16; 256];

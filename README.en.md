@@ -17,7 +17,7 @@ Manage Bluetooth earbuds without hardware multipoint (Redmi Buds 6 Active, AirPo
 [![iPhone](https://img.shields.io/badge/iPhone-A2DP%20Sink%20%26%20Shortcuts-000000?style=for-the-badge&logo=apple&logoColor=white)](#iphone-usage)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-DEA584?style=for-the-badge&logo=rust&logoColor=black)](Cargo.toml)
 [![VirusTotal](https://img.shields.io/badge/VirusTotal-0%2F67%20Clean-10B981?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/713ca11ae7ec284d5dfe8d4740f5c247a707a5943280a3106008e18df87b9382)
-[![Portable](https://img.shields.io/badge/Portable-~1.7%20MB%20Single%20EXE-2563EB?style=for-the-badge)](#download--installation-releases)
+[![Portable](https://img.shields.io/badge/Portable-~2.6%20MB%20Single%20EXE-2563EB?style=for-the-badge)](#download--installation-releases)
 
 <br/>
 
@@ -42,8 +42,8 @@ No extra runtime, Rust, .NET, Python, or Store app is required. Just download th
 
 | Download File | Platform | Size | Description |
 | :--- | :--- | :---: | :--- |
-| ⭐ **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~988 KB | **Main Package (Recommended):** Portable `BudsSwitcher.exe` + optional `BudsSwitcher-Android.apk` + guides. |
-| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~912 KB | Windows `.exe` + iPhone Virtual Multipoint & Apple Shortcuts guide only. |
+| ⭐ **[`BudsSwitcher-Windows-iPhone-Android.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone-Android.zip)** | Windows + iPhone + Android | ~1.33 MB | **Main Package (Recommended):** Portable `BudsSwitcher.exe` + optional `BudsSwitcher-Android.apk` + guides. |
+| **[`BudsSwitcher-Windows-iPhone.zip`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Windows-iPhone.zip)** | Windows + iPhone | ~1.26 MB | Windows `.exe` + iPhone Virtual Multipoint & Apple Shortcuts guide only. |
 | **[`BudsSwitcher-Android.apk`](https://github.com/FatihSahinBm/buds-switcher/raw/main/releases/BudsSwitcher-Android.apk)** | Android 8.0 – 15 | ~80 KB | *(Optional)* Signed native Android companion app for one-tap switching & L/R/Case battery. |
 
 ### Do I Need to Install the Phone App (APK)? Is It Safe?
@@ -82,6 +82,8 @@ No extra runtime, Rust, .NET, Python, or Store app is required. Just download th
 
 ## Key Features
 
+- **System-Wide AI Microphone Noise Suppression (`Off | Med | High`)**
+  Krisp-style real-time microphone noise cancellation across Discord, Valorant, CS2, Zoom, Chrome, and OBS powered by pure-Rust **RNNoise** + smooth VAD noise gate (-24 dB Medium / -37 dB High). Uses `0% CPU` when Off and `~1–2% CPU` when active; automatically sets up the free WHQL-signed VB-CABLE driver with your approval on first use and always restores your original microphone on exit.
 - **Virtual Multipoint (Bluetooth A2DP Sink — Zero URLs, Zero Shortcuts)**
   Uses Windows' built-in WinRT `AudioPlaybackConnection` API to stream audio from your paired **Android or iPhone** directly into Windows and mix it into your headset. Hear phone audio (Reels, YouTube, WhatsApp voice notes, notifications) **at the same time** as PC games (CS2, Valorant, etc.) and Discord.
 - **Left (`L`), Right (`R`), and Case (`K`) Battery Levels**

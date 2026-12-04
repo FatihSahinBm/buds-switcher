@@ -25,6 +25,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
+const WM_QUERYENDSESSION: u32 = 0x0011;
+const WM_ENDSESSION: u32 = 0x0016;
 pub const WM_APP_WAKE_HUD: u32 = 0x8001;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
@@ -43,7 +45,8 @@ use crate::bluetooth::{
     apply_hfp_mode, connect_buds, disconnect_buds, get_bt_status, list_paired_headsets,
     toggle_buds, BtStatus,
 };
-use crate::config::AppConfig;
+use crate::config::{AppConfig, DenoiseLevel};
+use crate::denoise::{DenoiseController, DenoiseSnapshot};
 use crate::desktop::{
     is_fullscreen_or_game_active, list_monitors, should_show_hud_in_smart_mode, DesktopEventHooks,
 };
@@ -61,14 +64,15 @@ static BUDS_PNG: &[u8] = include_bytes!("../assets/buds.png");
 const PAD_X: f32 = 16.0;
 const PAD_TOP: f32 = 8.0;
 const NOTCH_H: f32 = 16.0;
-const CARD_W: f32 = 548.0;
-const CARD_BASE_H: f32 = 106.0;
-const MEDIA_STRIP_H: f32 = 40.0;
-const ANC_ROW_H: f32 = 34.0;
-const SETTINGS_EXTRA_H: f32 = 368.0;
+const CARD_W: f32 = 578.0;
+const CARD_BASE_H: f32 = 110.0;
+const MEDIA_STRIP_H: f32 = 42.0;
+const ANC_ROW_H: f32 = 36.0;
+const DENOISE_EXTRA_H: f32 = 36.0;
+const SETTINGS_EXTRA_H: f32 = 396.0 + DENOISE_EXTRA_H;
 const PAD_BOTTOM: f32 = 18.0;
 
-const CANVAS_W: f32 = CARD_W + PAD_X * 2.0; // 580
+const CANVAS_W: f32 = CARD_W + PAD_X * 2.0; // 610
 const CANVAS_H: f32 =
     PAD_TOP + NOTCH_H + CARD_BASE_H + MEDIA_STRIP_H + SETTINGS_EXTRA_H + ANC_ROW_H + PAD_BOTTOM;
 
@@ -76,30 +80,30 @@ const CARD_X: f32 = PAD_X;
 const CARD_Y: f32 = PAD_TOP + NOTCH_H; // 24.0
 const CARD_R: f32 = 26.0;
 
-const COLLAPSED_W: f32 = 248.0;
-const COLLAPSED_W_MEDIA: f32 = 308.0;
-const COLLAPSED_H: f32 = 36.0;
+const COLLAPSED_W: f32 = 272.0;
+const COLLAPSED_W_MEDIA: f32 = 336.0;
+const COLLAPSED_H: f32 = 38.0;
 
 // Kontrol bölgeleri (kart içi koordinatlar: CARD_X, CARD_Y ofseti eklenir)
-const SLIDER_X1: f32 = CARD_X + 322.0;
-const SLIDER_X2: f32 = CARD_X + 422.0;
-const SLIDER_Y: f32 = CARD_Y + 33.0;
+const SLIDER_X1: f32 = CARD_X + 340.0;
+const SLIDER_X2: f32 = CARD_X + 436.0;
+const SLIDER_Y: f32 = CARD_Y + 34.0;
 
-const SPEAKER_CX: f32 = CARD_X + 302.0;
-const SPEAKER_CY: f32 = CARD_Y + 33.0;
+const SPEAKER_CX: f32 = CARD_X + 320.0;
+const SPEAKER_CY: f32 = CARD_Y + 34.0;
 
-const BTN1_CX: f32 = CARD_X + 326.0; // Bluetooth Bağlan / Kes
-const BTN2_CX: f32 = CARD_X + 378.0; // Telefon Sesi (Sanal Multipoint / A2DP Sink)
-const BTN3_CX: f32 = CARD_X + 430.0; // Gerçek Mikrofon Sustur / Aç
-const BTNS_CY: f32 = CARD_Y + 70.0;
-const BTN_R: f32 = 17.5;
+const BTN1_CX: f32 = CARD_X + 346.0; // Bluetooth Bağlan / Kes
+const BTN2_CX: f32 = CARD_X + 400.0; // Telefon Sesi (Sanal Multipoint / A2DP Sink)
+const BTN3_CX: f32 = CARD_X + 454.0; // Gerçek Mikrofon Sustur / Aç
+const BTNS_CY: f32 = CARD_Y + 73.0;
+const BTN_R: f32 = 18.0;
 
-const CLOSE_CX: f32 = CARD_X + 512.0;
-const CLOSE_CY: f32 = CARD_Y + 30.0;
+const CLOSE_CX: f32 = CARD_X + 540.0;
+const CLOSE_CY: f32 = CARD_Y + 31.0;
 
-const GEAR_CX: f32 = CARD_X + 512.0;
-const GEAR_CY: f32 = CARD_Y + 70.0;
-const GEAR_R: f32 = 15.0;
+const GEAR_CX: f32 = CARD_X + 540.0;
+const GEAR_CY: f32 = CARD_Y + 73.0;
+const GEAR_R: f32 = 15.5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum HitZone {
@@ -117,6 +121,9 @@ enum HitZone {
     SinkCycleSource,
     SinkToggle,
     CycleAudioOutput,
+    DenoiseOff,
+    DenoiseMedium,
+    DenoiseHigh,
     AncOn,
     AncTransparency,
     AncOff,
@@ -143,6 +150,7 @@ pub struct HudShared {
     pub quit_flag: Arc<AtomicBool>,
     pub sink: Arc<A2dpSinkController>,
     pub media: Arc<MediaController>,
+    pub denoise: Arc<DenoiseController>,
     pub updater: Arc<AutoUpdater>,
     pub shared_battery: Arc<Mutex<DetailedBattery>>,
     pub config: Arc<Mutex<AppConfig>>,
@@ -197,6 +205,7 @@ struct HudState {
     ble_watcher: BleBatteryWatcher,
     sink_snap: SinkStateSnapshot,
     media_snap: MediaSnapshot,
+    denoise_snap: DenoiseSnapshot,
     media_bar_anim: f32,
     eq_phase: f32,
     update_state: UpdateState,
@@ -376,6 +385,7 @@ impl HudController {
             let initial_lang = Lang::from_code(cfg_snap.language.as_deref());
             let initial_upd = shared.updater.state();
             let initial_media = shared.media.snapshot();
+            let initial_denoise = shared.denoise.snapshot();
             shared.media.set_active(initial_can_show);
 
             let state = Box::new(HudState {
@@ -413,6 +423,7 @@ impl HudController {
                 ble_watcher,
                 sink_snap: initial_sink,
                 media_snap: initial_media.clone(),
+                denoise_snap: initial_denoise,
                 media_bar_anim: if initial_media.has_session { 1.0 } else { 0.0 },
                 eq_phase: 0.0,
                 update_state: initial_upd,
@@ -617,6 +628,7 @@ impl HudState {
             }
             if let Some(mm) = audio::get_mic_muted() {
                 self.mic_muted = mm;
+                self.shared.denoise.set_mic_muted(mm);
             }
             if let Some(out) = audio::get_default_output_name() {
                 self.output_name = out;
@@ -1094,6 +1106,16 @@ impl HudState {
             self.media_snap = latest_media;
             self.dirty = true;
         }
+        let latest_denoise = self.shared.denoise.snapshot();
+        if latest_denoise.version != self.denoise_snap.version {
+            if let Some(ref msg) = latest_denoise.last_toast {
+                if self.want_visible && latest_denoise.last_toast != self.denoise_snap.last_toast {
+                    self.toast = Some((msg.clone(), now + Duration::from_secs(3)));
+                }
+            }
+            self.denoise_snap = latest_denoise;
+            self.dirty = true;
+        }
         if self.media_snap.has_session && self.media_snap.is_playing && self.want_visible {
             self.eq_phase = (self.eq_phase + dt * 5.2) % std::f32::consts::TAU;
             self.dirty = true;
@@ -1123,6 +1145,7 @@ impl HudState {
                 if let Some(mm) = audio::get_mic_muted() {
                     if mm != self.mic_muted {
                         self.mic_muted = mm;
+                        self.shared.denoise.set_mic_muted(mm);
                         self.dirty = true;
                     }
                 }
@@ -1212,12 +1235,36 @@ impl HudState {
         }
     }
 
+    fn denoise_indicator_active(&self) -> bool {
+        self.denoise_snap.active
+    }
+
     fn collapsed_pill_w(&self) -> f32 {
-        if self.media_snap.has_session {
+        let base = if self.media_snap.has_session {
             COLLAPSED_W_MEDIA
         } else {
             COLLAPSED_W
+        };
+        let denoise_on = self.denoise_indicator_active();
+        if self.mic_muted && denoise_on {
+            base + 24.0
+        } else if denoise_on {
+            base + 12.0
+        } else {
+            base
         }
+    }
+
+    fn collapsed_media_play_x(&self, px: f32, pw: f32) -> f32 {
+        let vx = px + pw - 18.0;
+        let mut slot_x = vx - 18.0;
+        if self.mic_muted {
+            slot_x -= 23.0;
+        }
+        if self.denoise_indicator_active() {
+            slot_x -= 24.0;
+        }
+        slot_x - 2.0
     }
 
     fn spawn_anc_action(&mut self, mode: AncMode) {
@@ -1270,8 +1317,7 @@ impl HudState {
             let py = PAD_TOP;
             if lx >= px && lx <= px + pw && ly >= py && ly <= py + COLLAPSED_H {
                 if self.media_snap.has_session {
-                    let vx = px + pw - 18.0;
-                    let pp_cx = if self.mic_muted { vx - 38.0 } else { vx - 20.0 };
+                    let pp_cx = self.collapsed_media_play_x(px, pw);
                     let pp_cy = py + COLLAPSED_H / 2.0;
                     if dist(lx, ly, pp_cx, pp_cy) <= 11.5 {
                         return HitZone::MediaPlayPause;
@@ -1346,94 +1392,112 @@ impl HudState {
         // Ayarlar çekmecesi elemanları
         if self.settings_open && self.settings_anim > 0.7 {
             let s_top = CARD_Y + CARD_BASE_H + m_extra;
-            let toggle_x = CARD_X + CARD_W - 22.0 - 44.0;
-            let btn_l_x = CARD_X + CARD_W - 22.0 - 182.0;
-            let btn_r_x = CARD_X + CARD_W - 22.0 - 88.0;
+            let toggle_x = CARD_X + CARD_W - 22.0 - 46.0;
+            let btn_r_x = CARD_X + CARD_W - 22.0 - 100.0;
+            let btn_l_x = btn_r_x - 106.0;
+            let wide_x = btn_r_x - 32.0; // 132 px geniş tek buton
 
             // Satır 1: Seçili Kulaklık (Değiş)
             let r1_y = s_top + 13.0;
-            if ly >= r1_y && ly <= r1_y + 24.0 && lx >= btn_r_x - 20.0 && lx <= btn_r_x + 88.0 {
+            if ly >= r1_y && ly <= r1_y + 26.0 && lx >= wide_x && lx <= wide_x + 132.0 {
                 return HitZone::CycleHeadset;
             }
             // Satır 2: Telefon Sesi (Değiş | Başlat/Kapat)
-            let r2_y = s_top + 47.0;
-            if ly >= r2_y && ly <= r2_y + 24.0 {
-                if lx >= btn_l_x && lx <= btn_l_x + 88.0 {
+            let r2_y = s_top + 49.0;
+            if ly >= r2_y && ly <= r2_y + 26.0 {
+                if lx >= btn_l_x && lx <= btn_l_x + 100.0 {
                     return HitZone::SinkCycleSource;
                 }
-                if lx >= btn_r_x && lx <= btn_r_x + 88.0 {
+                if lx >= btn_r_x && lx <= btn_r_x + 100.0 {
                     return HitZone::SinkToggle;
                 }
             }
             // Satır 3: Hızlı Ses Çıkışı Değiştirici (Kulaklık <-> Hoparlör)
-            let r3_y = s_top + 81.0;
-            if ly >= r3_y && ly <= r3_y + 24.0 && lx >= btn_r_x - 20.0 && lx <= btn_r_x + 88.0 {
+            let r3_y = s_top + 85.0;
+            if ly >= r3_y && ly <= r3_y + 26.0 && lx >= wide_x && lx <= wide_x + 132.0 {
                 return HitZone::CycleAudioOutput;
             }
+            // Satır 3b: AI Mikrofon Gürültü Engelleme (Yok | Orta | Yüksek)
+            let rd_y = s_top + 121.0;
+            if ly >= rd_y && ly <= rd_y + 26.0 {
+                let b1 = btn_l_x;
+                let b2 = btn_l_x + 70.5;
+                let b3 = btn_l_x + 141.0;
+                if lx >= b1 && lx <= b1 + 65.0 {
+                    return HitZone::DenoiseOff;
+                }
+                if lx >= b2 && lx <= b2 + 65.0 {
+                    return HitZone::DenoiseMedium;
+                }
+                if lx >= b3 && lx <= b3 + 65.0 {
+                    return HitZone::DenoiseHigh;
+                }
+            }
+            let dn = DENOISE_EXTRA_H;
             // İsteğe bağlı Satır (yalnızca ANC destekleyen uyumlu kulaklıklarda görünür)
             if self.anc_supported() {
-                let ra_y = s_top + 115.0;
-                if ly >= ra_y && ly <= ra_y + 24.0 {
+                let ra_y = s_top + 121.0 + dn;
+                if ly >= ra_y && ly <= ra_y + 26.0 {
                     let b1 = btn_l_x;
-                    let b2 = btn_l_x + 62.0;
-                    let b3 = btn_l_x + 124.0;
-                    if lx >= b1 && lx <= b1 + 58.0 {
+                    let b2 = btn_l_x + 70.5;
+                    let b3 = btn_l_x + 141.0;
+                    if lx >= b1 && lx <= b1 + 65.0 {
                         return HitZone::AncOn;
                     }
-                    if lx >= b2 && lx <= b2 + 58.0 {
+                    if lx >= b2 && lx <= b2 + 65.0 {
                         return HitZone::AncTransparency;
                     }
-                    if lx >= b3 && lx <= b3 + 58.0 {
+                    if lx >= b3 && lx <= b3 + 65.0 {
                         return HitZone::AncOff;
                     }
                 }
             }
             // Satır 4: Liquid Glass toggle
-            let r4_y = s_top + 115.0 + ao;
-            if lx >= toggle_x - 4.0 && lx <= toggle_x + 48.0 && ly >= r4_y - 4.0 && ly <= r4_y + 28.0
+            let r4_y = s_top + 121.0 + dn + ao;
+            if lx >= toggle_x - 4.0 && lx <= toggle_x + 50.0 && ly >= r4_y - 4.0 && ly <= r4_y + 30.0
             {
                 return HitZone::GlassToggle;
             }
             // Satır 5: Tam Ekranda Otomatik Gizle toggle
-            let r5_y = s_top + 149.0 + ao;
-            if lx >= toggle_x - 4.0 && lx <= toggle_x + 48.0 && ly >= r5_y - 4.0 && ly <= r5_y + 28.0
+            let r5_y = s_top + 157.0 + dn + ao;
+            if lx >= toggle_x - 4.0 && lx <= toggle_x + 50.0 && ly >= r5_y - 4.0 && ly <= r5_y + 30.0
             {
                 return HitZone::DesktopOnlyToggle;
             }
             // Satır 6: Windows ile Başlat toggle
-            let r6_y = s_top + 183.0 + ao;
-            if lx >= toggle_x - 4.0 && lx <= toggle_x + 48.0 && ly >= r6_y - 4.0 && ly <= r6_y + 28.0
+            let r6_y = s_top + 193.0 + dn + ao;
+            if lx >= toggle_x - 4.0 && lx <= toggle_x + 50.0 && ly >= r6_y - 4.0 && ly <= r6_y + 30.0
             {
                 return HitZone::StartupToggle;
             }
             // Satır 7: Çoklu Monitör seçici
-            let r7_y = s_top + 217.0 + ao;
-            if ly >= r7_y && ly <= r7_y + 24.0 && lx >= btn_r_x - 36.0 && lx <= btn_r_x + 88.0 {
+            let r7_y = s_top + 229.0 + dn + ao;
+            if ly >= r7_y && ly <= r7_y + 26.0 && lx >= wide_x && lx <= wide_x + 132.0 {
                 return HitZone::CycleMonitor;
             }
             // Satır 8: Ses Profili (Müzik Modu | Arama Modu)
-            let r8_y = s_top + 251.0 + ao;
-            if ly >= r8_y && ly <= r8_y + 24.0 {
-                if lx >= btn_l_x && lx <= btn_l_x + 88.0 {
+            let r8_y = s_top + 265.0 + dn + ao;
+            if ly >= r8_y && ly <= r8_y + 26.0 {
+                if lx >= btn_l_x && lx <= btn_l_x + 100.0 {
                     return HitZone::ProfileA2dp;
                 }
-                if lx >= btn_r_x && lx <= btn_r_x + 88.0 {
+                if lx >= btn_r_x && lx <= btn_r_x + 100.0 {
                     return HitZone::ProfileHfp;
                 }
             }
             // Satır 9: Dil / Language (Türkçe | English)
-            let r9_y = s_top + 285.0 + ao;
-            if ly >= r9_y && ly <= r9_y + 24.0 {
-                if lx >= btn_l_x && lx <= btn_l_x + 88.0 {
+            let r9_y = s_top + 301.0 + dn + ao;
+            if ly >= r9_y && ly <= r9_y + 26.0 {
+                if lx >= btn_l_x && lx <= btn_l_x + 100.0 {
                     return HitZone::LangTr;
                 }
-                if lx >= btn_r_x && lx <= btn_r_x + 88.0 {
+                if lx >= btn_r_x && lx <= btn_r_x + 100.0 {
                     return HitZone::LangEn;
                 }
             }
             // Satır 10: Güncelleme (Kontrol Et / Güncelle)
-            let r10_y = s_top + 319.0 + ao;
-            if ly >= r10_y && ly <= r10_y + 24.0 && lx >= btn_r_x - 36.0 && lx <= btn_r_x + 88.0 {
+            let r10_y = s_top + 337.0 + dn + ao;
+            if ly >= r10_y && ly <= r10_y + 26.0 && lx >= wide_x && lx <= wide_x + 132.0 {
                 return HitZone::UpdateAction;
             }
         }
@@ -1475,8 +1539,23 @@ impl HudState {
                     if let Some(out) = audio::get_default_output_name() {
                         self.output_name = out;
                     }
+                    self.denoise_snap = self.shared.denoise.snapshot();
                 }
                 self.dirty = true;
+            }
+            HitZone::DenoiseOff | HitZone::DenoiseMedium | HitZone::DenoiseHigh => {
+                let target = match zone {
+                    HitZone::DenoiseMedium => DenoiseLevel::Medium,
+                    HitZone::DenoiseHigh => DenoiseLevel::High,
+                    _ => DenoiseLevel::Off,
+                };
+                self.shared.denoise.request_level(target, self.lang);
+                self.denoise_snap = self.shared.denoise.snapshot();
+                if let Some(ref msg) = self.denoise_snap.last_toast {
+                    self.set_toast(msg.clone());
+                } else {
+                    self.dirty = true;
+                }
             }
             HitZone::CycleAudioOutput => {
                 if let Some(next) = audio::cycle_audio_output() {
@@ -1545,6 +1624,7 @@ impl HudState {
                 let next = !self.mic_muted;
                 if audio::set_mic_mute(next) {
                     self.mic_muted = next;
+                    self.shared.denoise.set_mic_muted(next);
                     self.set_toast(
                         if next {
                             self.lang.t("Mikrofon susturuldu", "Microphone muted")
@@ -1674,6 +1754,8 @@ impl HudState {
             HitZone::BtnHfp => {
                 if self.mic_muted {
                     Some(l.t("Mikrofon Kapalı • Aç", "Mic Muted • Unmute"))
+                } else if self.denoise_indicator_active() {
+                    Some(l.t("Mikrofon Açık (AI Aktif) • Sustur", "Mic Active (AI On) • Mute"))
                 } else {
                     Some(l.t("Mikrofon Açık • Sustur", "Mic Active • Mute"))
                 }
@@ -1875,6 +1957,8 @@ impl HudState {
 
         let mid_y = py + COLLAPSED_H / 2.0;
         let vx = px + pw - 18.0;
+        let denoise_on = self.denoise_indicator_active();
+        let badge_count = (self.mic_muted as usize) + (denoise_on as usize);
 
         if self.media_snap.has_session {
             // Canlı Equalizer barları (Dynamic Island hissi)
@@ -1886,7 +1970,11 @@ impl HudState {
                 self.eq_phase,
                 ts,
             );
-            let max_chars = if self.mic_muted { 17 } else { 20 };
+            let max_chars = match badge_count {
+                0 => 23,
+                1 => 21,
+                _ => 19,
+            };
             let title_lbl = truncate_chars(&self.media_snap.title, max_chars);
             if let Some(font) = self.font_semibold.as_ref().or(self.font_regular.as_ref()) {
                 draw_text(
@@ -1894,15 +1982,15 @@ impl HudState {
                     font,
                     &title_lbl,
                     px + 33.0,
-                    py + 22.8,
-                    13.6,
+                    py + 24.2,
+                    15.4,
                     [241, 245, 249, 255],
                     scale,
                 );
             }
 
             // Mini Oynat / Duraklat butonu
-            let pp_cx = if self.mic_muted { vx - 38.0 } else { vx - 20.0 };
+            let pp_cx = self.collapsed_media_play_x(px, pw);
             if self.hover == HitZone::MediaPlayPause {
                 fill_circle(pixmap, pp_cx, mid_y, 9.5, Color::from_rgba8(255, 255, 255, 36), ts);
             }
@@ -1929,7 +2017,14 @@ impl HudState {
             fill_circle(pixmap, dot_x, mid_y, 3.4, dot_col, ts);
 
             // Başlık
-            let short_name = truncate_chars(&self.bt_status.name, if self.mic_muted { 12 } else { 14 });
+            let short_name = truncate_chars(
+                &self.bt_status.name,
+                match badge_count {
+                    0 => 14,
+                    1 => 12,
+                    _ => 11,
+                },
+            );
             let label = if let Some(b) = self.bt_status.battery {
                 format!("{short_name}  •  %{b}")
             } else if self.sink_snap.active {
@@ -1945,19 +2040,40 @@ impl HudState {
                     font,
                     &label,
                     px + 30.0,
-                    py + 22.8,
-                    13.6,
+                    py + 24.2,
+                    15.4,
                     [241, 245, 249, 255],
                     scale,
                 );
             }
         }
 
-        // Mini kapsül kırmızı üstü çizili mikrofon göstergesi (kayıt noktasıyla karışmaz)
+        // Sağ göstergeler (mikrofon kapalı & AI gürültü engelleme dalgası birbirinden ayrı!)
+        let mut slot_x = vx - 18.0;
         if self.mic_muted {
-            let mx = vx - 18.0;
-            fill_circle(pixmap, mx, mid_y, 9.2, Color::from_rgba8(239, 68, 68, 42), ts);
-            draw_mini_mic_muted_icon(pixmap, mx, mid_y, Color::from_rgba8(248, 113, 113, 255), ts);
+            fill_circle(pixmap, slot_x, mid_y, 9.2, Color::from_rgba8(239, 68, 68, 42), ts);
+            draw_mini_mic_muted_icon(pixmap, slot_x, mid_y, Color::from_rgba8(248, 113, 113, 255), ts);
+            slot_x -= 23.0;
+        }
+        if denoise_on {
+            let (halo_col, wave_col) = if self.denoise_snap.level == DenoiseLevel::High {
+                (
+                    Color::from_rgba8(45, 212, 191, 40),
+                    Color::from_rgba8(94, 234, 212, 255),
+                )
+            } else {
+                (
+                    Color::from_rgba8(56, 189, 248, 38),
+                    Color::from_rgba8(125, 211, 252, 255),
+                )
+            };
+            if let Some(badge) = rounded_rect_path(slot_x - 10.5, mid_y - 8.5, 21.0, 17.0, 8.5) {
+                let mut p = Paint::default();
+                p.set_color(halo_col);
+                p.anti_alias = true;
+                pixmap.fill_path(&badge, &p, FillRule::Winding, ts, None);
+            }
+            draw_mini_denoise_wave_icon(pixmap, slot_x, mid_y, wave_col, ts);
         }
 
         // Aşağı ok (v)
@@ -2114,7 +2230,7 @@ impl HudState {
         }
 
         // 4. Dikey ayırıcı çizgiler
-        for dx in [CARD_X + 284.0, CARD_X + 478.0] {
+        for dx in [CARD_X + 304.0, CARD_X + 502.0] {
             let mut lpb = PathBuilder::new();
             lpb.move_to(dx, CARD_Y + 18.0);
             lpb.line_to(dx, CARD_Y + CARD_BASE_H - 18.0);
@@ -2133,8 +2249,8 @@ impl HudState {
         // SOL BÖLÜM: KULAKLIK GÖRSELİ, İSİM, DURUM VE PİL
         // ====================================================================
         let img_x = CARD_X + 18.0;
-        let img_y = CARD_Y + 18.0;
-        let img_size = 68.0;
+        let img_y = CARD_Y + 19.0;
+        let img_size = 70.0;
         let img_r = 16.0;
 
         if let Some(card_p) = rounded_rect_path(img_x, img_y, img_size, img_size, img_r) {
@@ -2161,7 +2277,7 @@ impl HudState {
         }
 
         // Cihaz adı + canlı yeşil durum noktası
-        let text_x = CARD_X + 98.0;
+        let text_x = CARD_X + 100.0;
         let title_owned = if self.bt_status.name.is_empty() {
             "Bluetooth Kulaklık".to_string()
         } else {
@@ -2171,17 +2287,17 @@ impl HudState {
         let title_font = self.font_semibold.as_ref().or(self.font_regular.as_ref());
         let reg_font = self.font_regular.as_ref().or(self.font_semibold.as_ref());
 
-        let mut dot_x = text_x + 152.0;
+        let mut dot_x = text_x + 168.0;
         if let Some(f) = title_font {
-            let tw = measure_text_width(f, title_str, 15.8);
-            dot_x = (text_x + tw + 9.0).min(CARD_X + 274.0);
+            let tw = measure_text_width(f, title_str, 18.0);
+            dot_x = (text_x + tw + 9.0).min(CARD_X + 294.0);
             draw_text(
                 pixmap,
                 f,
                 title_str,
                 text_x,
-                CARD_Y + 37.5,
-                15.8,
+                CARD_Y + 38.0,
+                18.0,
                 [248, 250, 252, 255],
                 scale,
             );
@@ -2226,15 +2342,15 @@ impl HudState {
                 f,
                 subtitle,
                 text_x,
-                CARD_Y + 57.0,
-                13.0,
+                CARD_Y + 59.0,
+                15.0,
                 sub_color,
                 scale,
             );
         }
 
         // Sol / Sağ / Kutu (L / R / K) şarj satırı
-        let bat_y = CARD_Y + 73.0;
+        let bat_y = CARD_Y + 76.0;
         if self.bt_status.connected || self.detailed_bat.has_granular() {
             let l_pct = self.detailed_bat.left.or(self.detailed_bat.single);
             let r_pct = self.detailed_bat.right.or(self.detailed_bat.single);
@@ -2256,7 +2372,7 @@ impl HudState {
                 pixmap,
                 reg_font,
                 title_font,
-                text_x + 61.0,
+                text_x + 65.0,
                 bat_y,
                 "R",
                 r_pct,
@@ -2268,7 +2384,7 @@ impl HudState {
                 pixmap,
                 reg_font,
                 title_font,
-                text_x + 122.0,
+                text_x + 130.0,
                 bat_y,
                 l.t("K", "C"),
                 c_pct,
@@ -2282,8 +2398,8 @@ impl HudState {
                 f,
                 l.t("Ctrl+Alt+B ile bağlan", "Ctrl+Alt+B to connect"),
                 text_x,
-                bat_y + 10.5,
-                12.4,
+                bat_y + 11.0,
+                14.0,
                 [120, 128, 142, 255],
                 scale,
             );
@@ -2357,8 +2473,8 @@ impl HudState {
                 f,
                 &vol_txt,
                 SLIDER_X2 + 10.0,
-                SLIDER_Y + 4.8,
-                13.4,
+                SLIDER_Y + 5.2,
+                15.0,
                 [209, 213, 219, 245],
                 scale,
             );
@@ -2432,11 +2548,24 @@ impl HudState {
             self.mic_muted,
             if self.mic_muted {
                 Color::from_rgba8(252, 165, 165, 255)
+            } else if self.denoise_indicator_active() {
+                Color::from_rgba8(125, 211, 252, 255)
             } else {
                 Color::from_rgba8(226, 232, 240, 235)
             },
             ts,
         );
+        // AI gürültü engelleme aktifken ve mikrofon açıkken zarif turkuaz durum noktası
+        if self.denoise_indicator_active() && !self.mic_muted {
+            fill_circle(
+                pixmap,
+                BTN3_CX + 11.5,
+                BTNS_CY - 11.5,
+                3.4,
+                Color::from_rgba8(56, 189, 248, 255),
+                ts,
+            );
+        }
 
         // ====================================================================
         // SAĞ BÖLÜM: KAPAT (X — TAM ÇIKIŞ) VE AYARLAR (DİŞLİ)
@@ -2553,15 +2682,15 @@ impl HudState {
                 f,
                 &title,
                 tx,
-                m_cy + 4.6,
-                13.4,
+                m_cy + 5.2,
+                15.2,
                 [241, 245, 249, a_u8],
                 scale,
             );
-            tx += measure_text_width(f, &title, 13.4) + 8.0;
+            tx += measure_text_width(f, &title, 15.2) + 8.0;
         }
         if !self.media_snap.artist.is_empty() && tx < CARD_X + CARD_W - 145.0 {
-            let max_artist = ((CARD_X + CARD_W - 132.0 - tx) / 7.2).max(6.0) as usize;
+            let max_artist = ((CARD_X + CARD_W - 132.0 - tx) / 7.8).max(6.0) as usize;
             let artist = format!("•  {}", truncate_chars(&self.media_snap.artist, max_artist));
             if let Some(f) = reg {
                 draw_text(
@@ -2569,8 +2698,8 @@ impl HudState {
                     f,
                     &artist,
                     tx,
-                    m_cy + 4.6,
-                    12.5,
+                    m_cy + 5.2,
+                    14.0,
                     [148, 163, 184, a_u8],
                     scale,
                 );
@@ -2643,9 +2772,10 @@ impl HudState {
         let semi = self.font_semibold.as_ref().or(self.font_regular.as_ref());
         let l = self.lang;
 
-        let toggle_x = CARD_X + CARD_W - 22.0 - 44.0;
-        let btn_l_x = CARD_X + CARD_W - 22.0 - 182.0;
-        let btn_r_x = CARD_X + CARD_W - 22.0 - 88.0;
+        let toggle_x = CARD_X + CARD_W - 22.0 - 46.0;
+        let btn_r_x = CARD_X + CARD_W - 22.0 - 100.0;
+        let btn_l_x = btn_r_x - 106.0;
+        let wide_x = btn_r_x - 32.0; // 132 px geniş tek buton
 
         // Satır 1: Kulaklık
         let hs_label = format!(
@@ -2654,15 +2784,15 @@ impl HudState {
             truncate_chars(&self.bt_status.name, 22)
         );
         if let Some(f) = semi {
-            draw_text(pixmap, f, &hs_label, CARD_X + 22.0, s_top + 29.0, 13.4, [235, 240, 248, a_u8], scale);
+            draw_text(pixmap, f, &hs_label, CARD_X + 22.0, s_top + 31.0, 15.2, [235, 240, 248, a_u8], scale);
         }
         draw_pill_button(
             pixmap,
             reg,
-            btn_r_x - 20.0,
+            wide_x,
             s_top + 13.0,
-            108.0,
-            24.0,
+            132.0,
+            26.0,
             l.t("Kulaklık Değiş", "Switch Headset"),
             false,
             self.hover == HitZone::CycleHeadset,
@@ -2682,8 +2812,8 @@ impl HudState {
                 f,
                 &sink_label,
                 CARD_X + 22.0,
-                s_top + 63.0,
-                13.4,
+                s_top + 67.0,
+                15.2,
                 if self.sink_snap.active {
                     [110, 231, 183, a_u8]
                 } else {
@@ -2696,9 +2826,9 @@ impl HudState {
             pixmap,
             reg,
             btn_l_x,
-            s_top + 47.0,
-            88.0,
-            24.0,
+            s_top + 49.0,
+            100.0,
+            26.0,
             l.t("Telefon Değiş", "Switch Phone"),
             false,
             self.hover == HitZone::SinkCycleSource,
@@ -2709,9 +2839,9 @@ impl HudState {
             pixmap,
             reg,
             btn_r_x,
-            s_top + 47.0,
-            88.0,
-            24.0,
+            s_top + 49.0,
+            100.0,
+            26.0,
             if self.sink_snap.active {
                 l.t("Aktif (Kapat)", "Active (Stop)")
             } else if self.sink_snap.busy {
@@ -2737,8 +2867,8 @@ impl HudState {
                 f,
                 &format!("{}: {out_disp}", l.t("Ses Çıkışı", "Output")),
                 CARD_X + 22.0,
-                s_top + 96.0,
-                13.4,
+                s_top + 103.0,
+                15.2,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2746,10 +2876,10 @@ impl HudState {
         draw_pill_button(
             pixmap,
             reg,
-            btn_r_x - 20.0,
-            s_top + 81.0,
-            108.0,
-            24.0,
+            wide_x,
+            s_top + 85.0,
+            132.0,
+            26.0,
             l.t("Çıkış Değiş", "Switch Output"),
             false,
             self.hover == HitZone::CycleAudioOutput,
@@ -2757,7 +2887,75 @@ impl HudState {
             scale,
         );
 
+        // Satır 3b: AI Mikrofon Gürültü Engelleme (Yok | Orta | Yüksek)
+        let dn_active = self.denoise_indicator_active();
+        let (dn_lbl, dn_col) = if let Some(ref st) = self.denoise_snap.install_status {
+            (truncate_chars(st, 30), [251, 191, 36, a_u8])
+        } else if dn_active {
+            (
+                l.t("Gürültü Engelleme", "Noise Suppression").to_string(),
+                [125, 211, 252, a_u8],
+            )
+        } else {
+            (
+                l.t("Gürültü Engelleme", "Noise Suppression").to_string(),
+                [235, 240, 248, a_u8],
+            )
+        };
+        if let Some(f) = semi {
+            draw_text(
+                pixmap,
+                f,
+                &dn_lbl,
+                CARD_X + 22.0,
+                s_top + 139.0,
+                if self.denoise_snap.installing { 13.8 } else { 15.2 },
+                dn_col,
+                scale,
+            );
+        }
+        draw_pill_button(
+            pixmap,
+            reg,
+            btn_l_x,
+            s_top + 121.0,
+            65.0,
+            26.0,
+            l.t("Yok", "Off"),
+            self.denoise_snap.level == DenoiseLevel::Off,
+            self.hover == HitZone::DenoiseOff,
+            ts,
+            scale,
+        );
+        draw_pill_button(
+            pixmap,
+            reg,
+            btn_l_x + 70.5,
+            s_top + 121.0,
+            65.0,
+            26.0,
+            l.t("Orta", "Med"),
+            self.denoise_snap.level == DenoiseLevel::Medium,
+            self.hover == HitZone::DenoiseMedium,
+            ts,
+            scale,
+        );
+        draw_pill_button(
+            pixmap,
+            reg,
+            btn_l_x + 141.0,
+            s_top + 121.0,
+            65.0,
+            26.0,
+            l.t("Yüksek", "High"),
+            self.denoise_snap.level == DenoiseLevel::High,
+            self.hover == HitZone::DenoiseHigh,
+            ts,
+            scale,
+        );
+
         // İsteğe bağlı Satır: ANC / Şeffaf Mod (yalnızca destekleyen modellerde görünür!)
+        let dn = DENOISE_EXTRA_H;
         let ao = self.anc_offset();
         if self.anc_supported() {
             if let Some(f) = semi {
@@ -2766,8 +2964,8 @@ impl HudState {
                     f,
                     l.t("Gürültü Kontrolü", "Noise Control"),
                     CARD_X + 22.0,
-                    s_top + 130.0,
-                    12.0,
+                    s_top + 139.0 + dn,
+                    15.2,
                     [235, 240, 248, a_u8],
                     scale,
                 );
@@ -2776,9 +2974,9 @@ impl HudState {
                 pixmap,
                 reg,
                 btn_l_x,
-                s_top + 115.0,
-                58.0,
-                24.0,
+                s_top + 121.0 + dn,
+                65.0,
+                26.0,
                 "ANC",
                 self.anc_mode == AncMode::Anc,
                 self.hover == HitZone::AncOn,
@@ -2788,10 +2986,10 @@ impl HudState {
             draw_pill_button(
                 pixmap,
                 reg,
-                btn_l_x + 62.0,
-                s_top + 115.0,
-                58.0,
-                24.0,
+                btn_l_x + 70.5,
+                s_top + 121.0 + dn,
+                65.0,
+                26.0,
                 l.t("Şeffaf", "Aware"),
                 self.anc_mode == AncMode::Transparency,
                 self.hover == HitZone::AncTransparency,
@@ -2801,10 +2999,10 @@ impl HudState {
             draw_pill_button(
                 pixmap,
                 reg,
-                btn_l_x + 124.0,
-                s_top + 115.0,
-                58.0,
-                24.0,
+                btn_l_x + 141.0,
+                s_top + 121.0 + dn,
+                65.0,
+                26.0,
                 l.t("Kapalı", "Off"),
                 self.anc_mode == AncMode::Off,
                 self.hover == HitZone::AncOff,
@@ -2817,7 +3015,7 @@ impl HudState {
         draw_sparkle_icon(
             pixmap,
             CARD_X + 28.0,
-            s_top + 126.0 + ao,
+            s_top + 134.0 + dn + ao,
             if self.liquid_glass {
                 Color::from_rgba8(224, 242, 254, a_u8)
             } else {
@@ -2830,9 +3028,9 @@ impl HudState {
                 pixmap,
                 f,
                 "Liquid Glass",
-                CARD_X + 41.0,
-                s_top + 130.0 + ao,
-                13.4,
+                CARD_X + 42.0,
+                s_top + 139.0 + dn + ao,
+                15.2,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2840,9 +3038,9 @@ impl HudState {
         draw_ios_toggle(
             pixmap,
             toggle_x,
-            s_top + 115.0 + ao,
-            44.0,
-            24.0,
+            s_top + 121.0 + dn + ao,
+            46.0,
+            26.0,
             self.glass_anim,
             self.hover == HitZone::GlassToggle,
             ts,
@@ -2855,8 +3053,8 @@ impl HudState {
                 f,
                 l.t("Tam Ekranda Otomatik Gizle", "Auto-Hide in Fullscreen"),
                 CARD_X + 22.0,
-                s_top + 164.0 + ao,
-                13.4,
+                s_top + 175.0 + dn + ao,
+                15.2,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2864,9 +3062,9 @@ impl HudState {
         draw_ios_toggle(
             pixmap,
             toggle_x,
-            s_top + 149.0 + ao,
-            44.0,
-            24.0,
+            s_top + 157.0 + dn + ao,
+            46.0,
+            26.0,
             self.desktop_only_anim,
             self.hover == HitZone::DesktopOnlyToggle,
             ts,
@@ -2879,8 +3077,8 @@ impl HudState {
                 f,
                 l.t("Windows ile Başlat", "Start with Windows"),
                 CARD_X + 22.0,
-                s_top + 198.0 + ao,
-                13.4,
+                s_top + 211.0 + dn + ao,
+                15.2,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2888,9 +3086,9 @@ impl HudState {
         draw_ios_toggle(
             pixmap,
             toggle_x,
-            s_top + 183.0 + ao,
-            44.0,
-            24.0,
+            s_top + 193.0 + dn + ao,
+            46.0,
+            26.0,
             self.startup_anim,
             self.hover == HitZone::StartupToggle,
             ts,
@@ -2903,8 +3101,8 @@ impl HudState {
                 f,
                 l.t("Monitör", "Display"),
                 CARD_X + 22.0,
-                s_top + 232.0 + ao,
-                13.4,
+                s_top + 247.0 + dn + ao,
+                15.2,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2917,10 +3115,10 @@ impl HudState {
         draw_pill_button(
             pixmap,
             reg,
-            btn_r_x - 36.0,
-            s_top + 217.0 + ao,
-            124.0,
-            24.0,
+            wide_x,
+            s_top + 229.0 + dn + ao,
+            132.0,
+            26.0,
             &mon_label,
             self.monitor_count > 1,
             self.hover == HitZone::CycleMonitor,
@@ -2935,8 +3133,8 @@ impl HudState {
                 f,
                 l.t("Ses Profili", "Audio Profile"),
                 CARD_X + 22.0,
-                s_top + 266.0 + ao,
-                13.4,
+                s_top + 283.0 + dn + ao,
+                15.2,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2946,9 +3144,9 @@ impl HudState {
             pixmap,
             reg,
             btn_l_x,
-            s_top + 251.0 + ao,
-            88.0,
-            24.0,
+            s_top + 265.0 + dn + ao,
+            100.0,
+            26.0,
             l.t("Müzik Modu", "Music Mode"),
             !hfp_on,
             self.hover == HitZone::ProfileA2dp,
@@ -2959,9 +3157,9 @@ impl HudState {
             pixmap,
             reg,
             btn_r_x,
-            s_top + 251.0 + ao,
-            88.0,
-            24.0,
+            s_top + 265.0 + dn + ao,
+            100.0,
+            26.0,
             l.t("Arama Modu", "Call Mode"),
             hfp_on,
             self.hover == HitZone::ProfileHfp,
@@ -2976,8 +3174,8 @@ impl HudState {
                 f,
                 l.t("Dil / Language", "Language / Dil"),
                 CARD_X + 22.0,
-                s_top + 300.0 + ao,
-                13.4,
+                s_top + 319.0 + dn + ao,
+                15.2,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -2986,9 +3184,9 @@ impl HudState {
             pixmap,
             reg,
             btn_l_x,
-            s_top + 285.0 + ao,
-            88.0,
-            24.0,
+            s_top + 301.0 + dn + ao,
+            100.0,
+            26.0,
             "Türkçe",
             self.lang == Lang::Tr,
             self.hover == HitZone::LangTr,
@@ -2999,9 +3197,9 @@ impl HudState {
             pixmap,
             reg,
             btn_r_x,
-            s_top + 285.0 + ao,
-            88.0,
-            24.0,
+            s_top + 301.0 + dn + ao,
+            100.0,
+            26.0,
             "English",
             self.lang == Lang::En,
             self.hover == HitZone::LangEn,
@@ -3017,8 +3215,8 @@ impl HudState {
                 f,
                 &upd_label,
                 CARD_X + 22.0,
-                s_top + 334.0 + ao,
-                13.4,
+                s_top + 355.0 + dn + ao,
+                15.2,
                 [235, 240, 248, a_u8],
                 scale,
             );
@@ -3037,10 +3235,10 @@ impl HudState {
         draw_pill_button(
             pixmap,
             reg,
-            btn_r_x - 36.0,
-            s_top + 319.0 + ao,
-            124.0,
-            24.0,
+            wide_x,
+            s_top + 337.0 + dn + ao,
+            132.0,
+            26.0,
             &upd_btn_txt,
             upd_active,
             self.hover == HitZone::UpdateAction,
@@ -3058,9 +3256,9 @@ impl HudState {
                     "Shortcuts:  Ctrl+Alt+B (Headset)  •  Ctrl+Alt+I (Phone)  •  Ctrl+Alt+H (HUD)",
                 ),
                 CARD_X + 22.0,
-                s_top + 358.0 + ao,
-                11.6,
-                [134, 144, 160, a_u8],
+                s_top + 382.0 + dn + ao,
+                13.2,
+                [148, 163, 184, a_u8],
                 scale,
             );
         }
@@ -3179,6 +3377,17 @@ unsafe extern "system" fn hud_wnd_proc(
             st.user_dismissed = false;
             st.manual_peek = !should_show_hud_in_smart_mode(hwnd);
             st.wake_and_show();
+            0
+        }
+        WM_QUERYENDSESSION => {
+            // Windows kapanırken / oturum kapatılırken orijinal fiziksel mikrofonu geri yükle
+            st.shared.denoise.shutdown();
+            1
+        }
+        WM_ENDSESSION => {
+            if wparam != 0 {
+                st.shared.denoise.shutdown();
+            }
             0
         }
         WM_DESTROY => {
@@ -3479,9 +3688,9 @@ fn draw_pill_button(
     }
 
     if let Some(f) = font {
-        let tw = measure_text_width(f, text, 12.4);
+        let tw = measure_text_width(f, text, 14.2);
         let tx = x + (w - tw) / 2.0;
-        draw_text(pixmap, f, text, tx, y + 16.4, 12.4, txt_col, scale);
+        draw_text(pixmap, f, text, tx, y + h * 0.5 + 4.8, 14.2, txt_col, scale);
     }
 }
 
@@ -3504,17 +3713,17 @@ fn draw_mini_battery_slot(
             f,
             label,
             x,
-            y + 10.6,
-            11.8,
+            y + 11.4,
+            13.4,
             [148, 163, 184, 245],
             scale,
         );
     }
 
     // Mini pil simgesi
-    let bx = x + 10.5;
-    let bw = 13.5;
-    let bh = 8.6;
+    let bx = x + 11.5;
+    let bw = 14.5;
+    let bh = 9.2;
     let by = y + 2.0;
     let outline_col = if pct.is_some() {
         Color::from_rgba8(160, 168, 180, 200)
@@ -3561,7 +3770,7 @@ fn draw_mini_battery_slot(
         } else {
             [120, 128, 142, 210]
         };
-        draw_text(pixmap, f, &txt, bx + bw + 4.8, y + 10.6, 12.0, col, scale);
+        draw_text(pixmap, f, &txt, bx + bw + 5.0, y + 11.4, 13.8, col, scale);
     }
 }
 
@@ -4030,6 +4239,32 @@ fn draw_mini_mic_muted_icon(pixmap: &mut Pixmap, cx: f32, cy: f32, color: Color,
     }
 }
 
+/// Mini kapsül için AI gürültü engelleme ses dalgası ikonu (yuvarlatılmış dikey dalga barları).
+fn draw_mini_denoise_wave_icon(
+    pixmap: &mut Pixmap,
+    cx: f32,
+    cy: f32,
+    color: Color,
+    ts: Transform,
+) {
+    // 9 simetrik-organik dikey ses dalgası barı (kenarlarda noktalar, ortada uzun pik)
+    const HEIGHTS: [f32; 9] = [1.5, 4.0, 7.0, 5.2, 11.2, 8.2, 5.8, 3.6, 1.5];
+    let bar_w = 1.25f32;
+    let pitch = 1.95f32;
+    let start_x = cx - ((HEIGHTS.len() as f32 - 1.0) * pitch) * 0.5 - bar_w * 0.5;
+    let mut paint = Paint::default();
+    paint.set_color(color);
+    paint.anti_alias = true;
+    for (i, &h) in HEIGHTS.iter().enumerate() {
+        let bx = start_x + i as f32 * pitch;
+        let by = cy - h * 0.5;
+        let r = (bar_w * 0.5).min(h * 0.5);
+        if let Some(bar) = rounded_rect_path(bx, by, bar_w, h, r) {
+            pixmap.fill_path(&bar, &paint, FillRule::Winding, ts, None);
+        }
+    }
+}
+
 fn draw_phone_audio_icon(
     pixmap: &mut Pixmap,
     cx: f32,
@@ -4207,6 +4442,12 @@ pub fn render_preview_pngs(out_dir: &str) {
     let quit_flag = Arc::new(AtomicBool::new(false));
     let updater = Arc::new(AutoUpdater::new(Arc::clone(&quit_flag)));
     let media = Arc::new(MediaController::spawn());
+    let preview_cfg = Arc::new(Mutex::new(AppConfig::default()));
+    let denoise = Arc::new(DenoiseController::new_preview(
+        Arc::clone(&preview_cfg),
+        DenoiseLevel::High,
+    ));
+    let denoise_snap = denoise.snapshot();
     let mut st = HudState {
         hwnd: null_mut(),
         shared: HudShared {
@@ -4217,9 +4458,10 @@ pub fn render_preview_pngs(out_dir: &str) {
             quit_flag,
             sink: Arc::clone(&sink),
             media: Arc::clone(&media),
+            denoise: Arc::clone(&denoise),
             updater,
             shared_battery: Arc::new(Mutex::new(DetailedBattery::default())),
-            config: Arc::new(Mutex::new(AppConfig::default())),
+            config: preview_cfg,
         },
         dpi_scale: scale,
         want_visible: true,
@@ -4284,6 +4526,7 @@ pub fn render_preview_pngs(out_dir: &str) {
             is_playing: true,
             version: 1,
         },
+        denoise_snap,
         media_bar_anim: 1.0,
         eq_phase: 1.1,
         update_state: UpdateState::UpToDate,
@@ -4338,20 +4581,32 @@ pub fn render_preview_pngs(out_dir: &str) {
 
     render_one(&st, 190.0, "hud_main.png");
 
+    // 1. Ayarlar (Varsayılan: Yok, tek temiz satır)
     st.settings_open = true;
     st.settings_anim = 1.0;
-    render_one(&st, CANVAS_H - ANC_ROW_H, "hud_settings.png");
+    st.denoise_snap.level = DenoiseLevel::Off;
+    st.denoise_snap.active = false;
+    render_one(&st, CANVAS_H - ANC_ROW_H, "hud_settings_clean.png");
 
-    // ANC destekli model önizlemesi (Gürültü Kontrolü görünür)
+    // 2. Ayarlar (Yüksek aktif + ANC destekli AirPods Pro 2)
     st.bt_status.name = "AirPods Pro 2".to_string();
-    render_one(&st, CANVAS_H, "hud_settings_anc.png");
+    st.denoise_snap.level = DenoiseLevel::High;
+    st.denoise_snap.active = true;
+    render_one(&st, CANVAS_H, "hud_settings_vbcable_anc.png");
 
+    // 3. Mini kapsül: Medya + Kırmızı çizili mikrofon + AI ses dalgası ikonu birlikte
     st.bt_status.name = "Redmi Buds 6 Active".to_string();
     st.settings_open = false;
     st.settings_anim = 0.0;
     st.collapsed = true;
     st.collapse_anim = 1.0;
-    render_one(&st, 64.0, "hud_collapsed.png");
+    render_one(&st, 64.0, "hud_collapsed_both.png");
+
+    // 4. Mini kapsül: Medya yok, mikrofon açık, sadece AI ses dalgası ikonu
+    st.media_snap.has_session = false;
+    st.mic_muted = false;
+    render_one(&st, 64.0, "hud_collapsed_ai_only.png");
+
     media.shutdown();
     sink.shutdown();
 }
