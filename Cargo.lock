@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "buds-switcher"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "ab_glyph",
  "flate2",

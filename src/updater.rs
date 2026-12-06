@@ -17,7 +17,7 @@ use windows_sys::Win32::Networking::WinHttp::{
 
 use crate::startup::to_wide_null;
 
-pub const APP_VERSION: &str = "1.4.1";
+pub const APP_VERSION: &str = "1.4.2";
 const RELEASES_API_URL: &str =
     "https://api.github.com/repos/FatihSahinBm/buds-switcher/releases/latest";
 const FALLBACK_EXE_URL: &str =
@@ -172,6 +172,32 @@ fn run_check(state: &Arc<Mutex<UpdateState>>, silent: bool) {
     }
 }
 
+fn strip_windows_verbatim_prefix(path: &std::path::Path) -> String {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        stripped.to_string()
+    } else {
+        raw.into_owned()
+    }
+}
+
+fn build_self_update_cmd(new_s: &str, cur_s: &str) -> String {
+    format!(
+        "@echo off\r\n\
+         ping -n 2 127.0.0.1 >nul\r\n\
+         for /L %%i in (1,1,15) do (\r\n\
+         \tmove /Y \"{new_s}\" \"{cur_s}\" >nul 2>&1\r\n\
+         \tif not errorlevel 1 goto :run\r\n\
+         \tping -n 2 127.0.0.1 >nul\r\n\
+         )\r\n\
+         :run\r\n\
+         start \"\" \"{cur_s}\"\r\n\
+         (goto) 2>nul & del \"%~f0\"\r\n"
+    )
+}
+
 fn perform_self_update(download_url: &str) -> Result<(), String> {
     let bytes = winhttp_get_bytes(download_url)?;
     if bytes.len() < 150_000 || &bytes[..2] != b"MZ" {
@@ -182,14 +208,16 @@ fn perform_self_update(download_url: &str) -> Result<(), String> {
     let new_exe = cur_exe.with_extension("exe.new");
     std::fs::write(&new_exe, &bytes).map_err(|e| format!("Yazma hatası: {e}"))?;
 
-    let cur_s = cur_exe.to_string_lossy();
-    let new_s = new_exe.to_string_lossy();
-    let script = format!(
-        "timeout /T 1 /NOBREAK >NUL & move /Y \"{new_s}\" \"{cur_s}\" >NUL & start \"\" \"{cur_s}\""
-    );
+    let cur_s = strip_windows_verbatim_prefix(&cur_exe);
+    let new_s = strip_windows_verbatim_prefix(&new_exe);
+    let bat_path = std::env::temp_dir().join("buds_switcher_update.cmd");
+    let script = build_self_update_cmd(&new_s, &cur_s);
+    std::fs::write(&bat_path, script.as_bytes())
+        .map_err(|e| format!("Güncelleme betiği yazılamadı: {e}"))?;
 
+    let bat_s = strip_windows_verbatim_prefix(&bat_path);
     Command::new("cmd")
-        .args(["/C", &script])
+        .args(["/C", &bat_s])
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| format!("Güncelleme başlatılamadı: {e}"))?;
@@ -299,5 +327,40 @@ pub(crate) fn winhttp_get_bytes(url: &str) -> Result<Vec<u8>, String> {
         } else {
             Ok(out)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn strip_verbatim_prefix_handles_standard_and_unc_paths() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\C:\Users\test\BudsSwitcher.exe")),
+            r"C:\Users\test\BudsSwitcher.exe"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\UNC\server\share\BudsSwitcher.exe")),
+            r"\\server\share\BudsSwitcher.exe"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"C:\Tools\BudsSwitcher.exe")),
+            r"C:\Tools\BudsSwitcher.exe"
+        );
+    }
+
+    #[test]
+    fn build_self_update_cmd_contains_move_retry_and_start() {
+        let script = build_self_update_cmd(
+            r"C:\Users\test\BudsSwitcher.exe.new",
+            r"C:\Users\test\BudsSwitcher.exe",
+        );
+        assert!(script.contains(
+            "move /Y \"C:\\Users\\test\\BudsSwitcher.exe.new\" \"C:\\Users\\test\\BudsSwitcher.exe\""
+        ));
+        assert!(script.contains("start \"\" \"C:\\Users\\test\\BudsSwitcher.exe\""));
+        assert!(!script.contains(r"\\?\"));
     }
 }
