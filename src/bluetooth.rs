@@ -17,6 +17,7 @@ use windows_sys::Win32::Devices::Properties::{
 };
 use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FALSE, INVALID_HANDLE_VALUE};
 
+use crate::audio;
 use crate::startup::to_wide_null;
 
 /// A2DP Audio Sink (Kulaklık / Hoparlör): {0000110B-0000-1000-8000-00805F9B34FB}
@@ -179,39 +180,58 @@ pub fn list_paired_headsets(lock: &Mutex<()>) -> Vec<PairedHeadset> {
     audio_devs
 }
 
-fn find_device_by_mac_or_first(preferred_mac: Option<&str>) -> Option<BLUETOOTH_DEVICE_INFO> {
+fn find_device_by_mac_or_first(
+    preferred_mac: Option<&str>,
+    auto_follow_connected: bool,
+) -> Option<BLUETOOTH_DEVICE_INFO> {
     let all = enumerate_all_classic_devices();
     if all.is_empty() {
         return None;
     }
 
-    // 1) Seçili MAC adresi varsa doğrudan onu bul
-    if let Some(target_mac) = preferred_mac {
+    // 1) Seçili MAC adresi varsa önce onu ara
+    let pref_dev = preferred_mac.and_then(|target_mac| {
         let clean = target_mac.trim();
-        if !clean.is_empty() {
-            if let Some(found) = all.iter().find(|d| {
+        if clean.is_empty() {
+            return None;
+        }
+        all.iter()
+            .find(|d| {
                 let mac = unsafe { format_mac(&d.Address.Anonymous.rgBytes) };
                 mac.eq_ignore_ascii_case(clean)
-            }) {
-                return Some(*found);
-            }
+            })
+            .copied()
+    });
+
+    // Seçili kulaklık zaten bağlıysa doğrudan onu döndür
+    if let Some(dev) = pref_dev {
+        if dev.fConnected != 0 {
+            return Some(dev);
         }
     }
 
-    // 2) Yoksa bağlı bir Bluetooth kulaklık (A2DP Sink) bul
-    if let Some(conn_audio) = all
-        .iter()
-        .find(|d| d.fConnected != 0 && device_supports_a2dp_sink(d))
-    {
-        return Some(*conn_audio);
+    // 2) Seçili kulaklık bağlı değilse (veya seçilmemişse) ve başka bir eşli kulaklık
+    //    şu an Windows'a aktif bağlıysa OTOMATİK olarak bağlı kulaklığı takip et!
+    if auto_follow_connected {
+        if let Some(conn_audio) = all
+            .iter()
+            .find(|d| d.fConnected != 0 && device_supports_a2dp_sink(d))
+        {
+            return Some(*conn_audio);
+        }
     }
 
-    // 3) Yoksa ilk eşleştirilmiş Bluetooth kulaklık (A2DP Sink)
+    // 3) Hiçbir kulaklık bağlı değilse (veya kullanıcı elle seçtiyse) seçili kulaklığı koru
+    if let Some(dev) = pref_dev {
+        return Some(dev);
+    }
+
+    // 4) Yoksa ilk eşleştirilmiş Bluetooth kulaklık (A2DP Sink)
     if let Some(any_audio) = all.iter().find(|d| device_supports_a2dp_sink(d)) {
         return Some(*any_audio);
     }
 
-    // 4) Son çare: ilk eşli cihaz
+    // 5) Son çare: ilk eşli cihaz
     all.into_iter().next()
 }
 
@@ -323,9 +343,13 @@ pub fn read_bt_battery(device_name: &str, mac: &str) -> Option<u8> {
         .or_else(|| read_bt_battery_for_enumerator("BTHLE", &name_lc, &mac_plain))
 }
 
-pub fn get_bt_status(lock: &Mutex<()>, preferred_mac: Option<&str>) -> BtStatus {
+pub fn get_bt_status_with_follow(
+    lock: &Mutex<()>,
+    preferred_mac: Option<&str>,
+    auto_follow_connected: bool,
+) -> BtStatus {
     let _guard = lock.lock().unwrap();
-    match find_device_by_mac_or_first(preferred_mac) {
+    match find_device_by_mac_or_first(preferred_mac, auto_follow_connected) {
         Some(info) => {
             let mac = unsafe { format_mac(&info.Address.Anonymous.rgBytes) };
             let name = utf16_to_string(&info.szName);
@@ -353,6 +377,10 @@ pub fn get_bt_status(lock: &Mutex<()>, preferred_mac: Option<&str>) -> BtStatus 
     }
 }
 
+pub fn get_bt_status(lock: &Mutex<()>, preferred_mac: Option<&str>) -> BtStatus {
+    get_bt_status_with_follow(lock, preferred_mac, true)
+}
+
 fn set_service(info: &BLUETOOTH_DEVICE_INFO, guid: &GUID, enable: bool) -> u32 {
     let flags = if enable {
         BLUETOOTH_SERVICE_ENABLE
@@ -368,8 +396,9 @@ pub fn connect_buds(
     enable_hfp: bool,
 ) -> Result<String, String> {
     let _guard = lock.lock().unwrap();
-    let info = find_device_by_mac_or_first(preferred_mac)
+    let info = find_device_by_mac_or_first(preferred_mac, false)
         .ok_or_else(|| "Windows'ta eşleştirilmiş Bluetooth kulaklık bulunamadı.".to_string())?;
+    let name = utf16_to_string(&info.szName);
 
     if !enable_hfp {
         let _ = set_service(&info, &GUID_HFP, false);
@@ -384,10 +413,13 @@ pub fn connect_buds(
     };
 
     if a2dp_res == ERROR_SUCCESS && hfp_res == ERROR_SUCCESS {
+        // Windows A2DP ses çıkışının kulaklığa geçmesini sağla (sanal kabloda veya hoparlörde takılmasın)
+        std::thread::sleep(std::time::Duration::from_millis(450));
+        let _ = audio::set_default_output_matching_name(&name);
         let mode = if enable_hfp {
-            "A2DP + HFP"
+            "Arama Modu"
         } else {
-            "Yalnızca A2DP (Stereo)"
+            "Müzik Modu"
         };
         Ok(format!("Bağlandı ({mode})"))
     } else {
@@ -401,33 +433,39 @@ pub fn apply_hfp_mode(
     enable_hfp: bool,
 ) -> Result<String, String> {
     let _guard = lock.lock().unwrap();
-    let info = find_device_by_mac_or_first(preferred_mac)
+    let info = find_device_by_mac_or_first(preferred_mac, true)
         .ok_or_else(|| "Eşli kulaklık bulunamadı.".to_string())?;
+    let name = utf16_to_string(&info.szName);
     if info.fConnected == 0 {
         return Ok(if enable_hfp {
-            "A2DP + HFP seçildi".to_string()
+            "Arama Modu seçildi".to_string()
         } else {
-            "Yalnızca A2DP seçildi".to_string()
+            "Müzik Modu seçildi".to_string()
         });
     }
     let res = set_service(&info, &GUID_HFP, enable_hfp);
     if !enable_hfp {
         let _ = set_service(&info, &GUID_HSP, false);
     }
+    // MediaTek/Realtek Bluetooth yongalarında HFP değişirken A2DP düşmesin diye A2DP'yi tazele
+    let _ = set_service(&info, &GUID_A2DP_SINK, true);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let _ = audio::set_default_output_matching_name(&name);
+
     if res == ERROR_SUCCESS || !enable_hfp {
         Ok(if enable_hfp {
-            "HFP Mikrofon açıldı".to_string()
+            "Arama Modu açıldı".to_string()
         } else {
-            "Yalnızca A2DP (Yüksek Kalite)".to_string()
+            "Müzik Modu (Yüksek Kalite)".to_string()
         })
     } else {
-        Err(format!("HFP profili değiştirilemedi (kod: {res})"))
+        Err(format!("Ses profili değiştirilemedi (kod: {res})"))
     }
 }
 
 pub fn disconnect_buds(lock: &Mutex<()>, preferred_mac: Option<&str>) -> Result<String, String> {
     let _guard = lock.lock().unwrap();
-    let info = find_device_by_mac_or_first(preferred_mac)
+    let info = find_device_by_mac_or_first(preferred_mac, true)
         .ok_or_else(|| "Windows'ta eşleştirilmiş Bluetooth kulaklık bulunamadı.".to_string())?;
 
     let a2dp_res = set_service(&info, &GUID_A2DP_SINK, false);
@@ -462,5 +500,32 @@ pub fn toggle_buds(
     } else {
         let msg = connect_buds(lock, preferred_mac, enable_hfp)?;
         Ok((true, msg))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_follow_prefers_connected_headset_over_disconnected_saved_mac() {
+        let lock = Mutex::new(());
+        let paired = list_paired_headsets(&lock);
+        let any_connected = paired.iter().find(|d| d.connected);
+        let any_disconnected = paired.iter().find(|d| !d.connected);
+        if let (Some(conn), Some(disc)) = (any_connected, any_disconnected) {
+            // Eski/bağlı olmayan kulaklık MAC'i kayıtlı olsa bile aktif bağlı kulaklığı otomatik seçmeli!
+            let st_auto = get_bt_status_with_follow(&lock, Some(&disc.mac), true);
+            assert!(st_auto.connected, "Bağlı kulaklık otomatik algılanmalı");
+            assert!(
+                st_auto.mac.eq_ignore_ascii_case(&conn.mac),
+                "Bağlı kulaklık ({}) yerine {} döndü",
+                conn.name,
+                st_auto.name
+            );
+            // Manuel seçimde (auto_follow = false) seçilen kulaklık korunmalı
+            let st_manual = get_bt_status_with_follow(&lock, Some(&disc.mac), false);
+            assert!(st_manual.mac.eq_ignore_ascii_case(&disc.mac));
+        }
     }
 }

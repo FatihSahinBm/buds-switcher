@@ -1125,7 +1125,11 @@ impl DenoiseController {
         let initial_cfg = config.lock().unwrap().clone();
         let cable = audio::find_virtual_cable_pair();
 
-        // Çökme kurtarma: önceki oturum sanal mikrofonda takılı kaldıysa önce fiziksel mikrofonu kurtar
+        // Çökme / VB-CABLE PnP kurtarma:
+        // 1) Varsayılan hoparlör/kulaklık çıkışı VB-CABLE sanal girişine kaydıysa anında gerçek ses çıkışına kurtar!
+        let _ = audio::rescue_hijacked_default_output(None);
+
+        // 2) Önceki oturum sanal mikrofonda takılı kaldıysa önce fiziksel mikrofonu kurtar
         if let Some(def_cap) = audio::get_default_capture_device() {
             if audio::is_virtual_audio_name(&def_cap.name) {
                 if let Some(ref saved) = initial_cfg.saved_physical_mic_id {
@@ -1440,20 +1444,43 @@ impl DenoiseController {
 
         let mut detected = None;
         for _ in 0..16 {
-            if let Some(pair) = audio::find_virtual_cable_pair() {
-                detected = Some(pair);
-                break;
+            // Windows PnP yeni VB-CABLE kurulumu sırasında varsayılan hoparlörü CABLE Input'a çekerse anında geri al
+            if let Some(ref spk_id) = prev_speaker_id {
+                if let Some(cur_out) = audio::get_default_output_name() {
+                    if audio::is_virtual_cable_sink(&cur_out) {
+                        let _ = audio::set_default_audio_output(spk_id);
+                    }
+                }
+            }
+            if detected.is_none() {
+                if let Some(pair) = audio::find_virtual_cable_pair() {
+                    detected = Some(pair);
+                    // PnP bazen cihaz kaydından ~1 sn sonra hoparlörü tekrar CABLE Input'a çekebilir; kısa koruma yap
+                    for _ in 0..3 {
+                        thread::sleep(Duration::from_millis(400));
+                        if let Some(ref spk_id) = prev_speaker_id {
+                            if let Some(cur_out) = audio::get_default_output_name() {
+                                if audio::is_virtual_cable_sink(&cur_out) {
+                                    let _ = audio::set_default_audio_output(spk_id);
+                                }
+                            }
+                        }
+                    }
+                    break;
+                }
             }
             thread::sleep(Duration::from_millis(500));
         }
 
-        // Windows PnP kurulum sırasında kullanıcının hoparlör/kulaklığını CABLE Input'a çektiyse HEMEN geri yükle!
+        // Son güvenlik kontrolü: hoparlör/kulaklık çıkışı kesinlikle gerçek cihazda kalsın
         if let Some(ref spk_id) = prev_speaker_id {
             if let Some(cur_out) = audio::get_default_output_name() {
-                if audio::is_virtual_audio_name(&cur_out) {
+                if audio::is_virtual_cable_sink(&cur_out) {
                     let _ = audio::set_default_audio_output(spk_id);
                 }
             }
+        } else {
+            let _ = audio::rescue_hijacked_default_output(None);
         }
         // Kurulum sırasında kaydettiğimiz gerçek fiziksel mikrofonu garanti altına al
         if let Some(ref mic_id) = prev_mic_id {
@@ -1585,6 +1612,8 @@ impl DenoiseController {
         if audio::set_default_capture_device(&cable.capture_id) {
             g.switched_default_to_cable = true;
         }
+        // Sanal kablo açılırken varsayılan hoparlörün asla CABLE Input'a kaymadığını garanti et
+        let _ = audio::rescue_hijacked_default_output(None);
         g.level = new_level;
         g.active = true;
         self.version.fetch_add(1, Ordering::Release);

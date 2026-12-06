@@ -398,11 +398,22 @@ pub fn is_virtual_audio_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.contains("vb-audio")
         || lower.contains("cable input")
+        || lower.contains("cable in ")
         || lower.contains("cable output")
         || lower.contains("voicemeeter")
         || lower.contains("virtual audio cable")
         || lower.contains("krisp")
         || lower.contains("nvidia broadcast")
+}
+
+/// Varsayılan hoparlör olarak seçildiğinde sesi kesen sanal kablo giriş uç noktalarını tanır.
+pub fn is_virtual_cable_sink(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("vb-audio")
+        || lower.contains("cable input")
+        || lower.contains("cable in ")
+        || lower.contains("virtual audio cable")
+        || lower.contains("voicemeeter input")
 }
 
 #[derive(Clone, Debug)]
@@ -657,6 +668,86 @@ pub fn set_default_capture_device(device_id: &str) -> bool {
     set_default_audio_output(device_id)
 }
 
+/// Belirtilen kulaklık adına eşleşen aktif ses çıkışını Windows varsayılan hoparlörü yapar.
+pub fn set_default_output_matching_name(headset_name: &str) -> bool {
+    let needle = headset_name.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return false;
+    }
+    let outputs = list_audio_outputs();
+    if let Some(dev) = outputs
+        .iter()
+        .find(|d| d.name.to_ascii_lowercase().contains(&needle))
+    {
+        if dev.is_default {
+            return true;
+        }
+        return set_default_audio_output(&dev.id);
+    }
+    false
+}
+
+/// Windows varsayılan ses çıkışı (hoparlör/kulaklık) yanlışlıkla VB-CABLE sanal girişine
+/// (`CABLE Input` / `CABLE In 16ch`) kaydıysa anında bağlı kulaklığa veya gerçek hoparlöre kurtarır.
+pub fn rescue_hijacked_default_output(
+    preferred_headset_name: Option<&str>,
+) -> Option<AudioOutputDevice> {
+    let all_renders = list_audio_endpoints(E_RENDER, E_MULTIMEDIA);
+    let cur_def = all_renders.iter().find(|d| d.is_default)?;
+    if !is_virtual_cable_sink(&cur_def.name) {
+        return None;
+    }
+
+    let physical: Vec<AudioOutputDevice> = all_renders
+        .into_iter()
+        .filter(|d| !is_virtual_audio_name(&d.name))
+        .collect();
+    if physical.is_empty() {
+        return None;
+    }
+
+    // 1. Bağlı Bluetooth kulaklık adına eşleşen çıkış
+    if let Some(pref) = preferred_headset_name {
+        let p = pref.trim().to_ascii_lowercase();
+        if !p.is_empty() {
+            if let Some(dev) = physical
+                .iter()
+                .find(|d| d.name.to_ascii_lowercase().contains(&p))
+            {
+                if set_default_audio_output(&dev.id) {
+                    return Some(dev.clone());
+                }
+            }
+        }
+    }
+
+    // 2. Herhangi bir aktif kulaklık çıkışı (Steam Streaming hariç)
+    if let Some(dev) = physical.iter().find(|d| {
+        let l = d.name.to_ascii_lowercase();
+        !l.contains("steam streaming")
+            && (l.contains("kulaklık")
+                || l.contains("headphone")
+                || l.contains("headset")
+                || l.contains("buds")
+                || l.contains("airpods"))
+    }) {
+        if set_default_audio_output(&dev.id) {
+            return Some(dev.clone());
+        }
+    }
+
+    // 3. Yedek: Steam Streaming dışındaki ilk gerçek hoparlör/monitör
+    let fallback = physical
+        .iter()
+        .find(|d| !d.name.to_ascii_lowercase().contains("steam streaming"))
+        .or_else(|| physical.first())?;
+    if set_default_audio_output(&fallback.id) {
+        Some(fallback.clone())
+    } else {
+        None
+    }
+}
+
 /// Bir sonraki aktif fiziksel ses çıkışına (Kulaklık <-> Hoparlör / Monitör) geçer.
 pub fn cycle_audio_output() -> Option<AudioOutputDevice> {
     let list = list_audio_outputs();
@@ -679,6 +770,9 @@ mod tests {
     #[test]
     fn virtual_audio_name_detection_is_accurate() {
         assert!(is_virtual_audio_name("CABLE Input (VB-Audio Virtual Cable)"));
+        assert!(is_virtual_audio_name("CABLE In 16ch (VB-Audio Virtual Cable)"));
+        assert!(is_virtual_cable_sink("CABLE Input (VB-Audio Virtual Cable)"));
+        assert!(is_virtual_cable_sink("CABLE In 16ch (VB-Audio Virtual Cable)"));
         assert!(is_virtual_audio_name("CABLE Output (VB-Audio Virtual Cable)"));
         assert!(is_virtual_audio_name("VoiceMeeter Input (VB-Audio VoiceMeeter VAIO)"));
         assert!(is_virtual_audio_name("Line 1 (Virtual Audio Cable)"));

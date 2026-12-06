@@ -42,8 +42,8 @@ use crate::anc::{self, AncMode};
 use crate::audio;
 use crate::battery::{BleBatteryWatcher, DetailedBattery};
 use crate::bluetooth::{
-    apply_hfp_mode, connect_buds, disconnect_buds, get_bt_status, list_paired_headsets,
-    toggle_buds, BtStatus,
+    apply_hfp_mode, connect_buds, disconnect_buds, get_bt_status, get_bt_status_with_follow,
+    list_paired_headsets, toggle_buds, BtStatus,
 };
 use crate::config::{AppConfig, DenoiseLevel};
 use crate::denoise::{DenoiseController, DenoiseSnapshot};
@@ -195,6 +195,7 @@ struct HudState {
 
     // Bağlanınca 4 sn otomatik pop-up & düşük pil (%20) uyarısı (oyunda tetiklenmez)
     prev_connected: bool,
+    manual_headset_override_until: Option<Instant>,
     auto_popup_until: Option<Instant>,
     auto_popup_restore_collapsed: bool,
     low_bat_alerted: bool,
@@ -351,15 +352,31 @@ impl HudController {
                 dpi_scale
             };
 
+            let pref_mac = shared.selected_mac.lock().unwrap().clone();
+            let initial_bt = get_bt_status(&shared.bt_lock, pref_mac.as_deref());
+            if initial_bt.found && !initial_bt.mac.is_empty() {
+                let mac_changed = pref_mac
+                    .as_deref()
+                    .map(|m| !m.eq_ignore_ascii_case(&initial_bt.mac))
+                    .unwrap_or(true);
+                if pref_mac.is_none() || (initial_bt.connected && mac_changed) {
+                    *shared.selected_mac.lock().unwrap() = Some(initial_bt.mac.clone());
+                    if let Ok(mut cfg) = shared.config.lock() {
+                        cfg.headset_mac = Some(initial_bt.mac.clone());
+                        cfg.save();
+                    }
+                }
+            }
+            // Başlangıçta varsayılan hoparlör/kulaklık VB-CABLE sanal girişine kaydıysa hemen kurtar
+            let _ = audio::rescue_hijacked_default_output(if initial_bt.connected {
+                Some(initial_bt.name.as_str())
+            } else {
+                None
+            });
             let initial_audio = audio::get_audio_state().unwrap_or(audio::AudioState {
                 volume: 0.70,
                 muted: false,
             });
-            let pref_mac = shared.selected_mac.lock().unwrap().clone();
-            let initial_bt = get_bt_status(&shared.bt_lock, pref_mac.as_deref());
-            if pref_mac.is_none() && initial_bt.found && !initial_bt.mac.is_empty() {
-                *shared.selected_mac.lock().unwrap() = Some(initial_bt.mac.clone());
-            }
             let initial_sink = shared.sink.snapshot();
             let cfg_snap = shared.config.lock().unwrap().clone();
             let startup_on = is_startup_enabled();
@@ -415,6 +432,7 @@ impl HudController {
                 startup_enabled: startup_on,
                 startup_anim: if startup_on { 1.0 } else { 0.0 },
                 prev_connected: initial_bt.connected,
+                manual_headset_override_until: None,
                 auto_popup_until: None,
                 auto_popup_restore_collapsed: false,
                 low_bat_alerted: false,
@@ -865,7 +883,11 @@ impl HudState {
             .unwrap_or(0);
         let next = &list[(cur_idx + 1) % list.len()];
         *self.shared.selected_mac.lock().unwrap() = Some(next.mac.clone());
-        self.bt_status = get_bt_status(&self.shared.bt_lock, Some(&next.mac));
+        self.manual_headset_override_until = Some(Instant::now() + Duration::from_secs(20));
+        self.bt_status = get_bt_status_with_follow(&self.shared.bt_lock, Some(&next.mac), false);
+        if !self.bt_status.connected {
+            self.detailed_bat = DetailedBattery::default();
+        }
         self.save_config();
         self.set_toast(format!("Kulaklık: {}", next.name));
     }
@@ -933,10 +955,14 @@ impl HudState {
         let selected_mac = Arc::clone(&self.shared.selected_mac);
         let async_res = Arc::clone(&self.async_res);
         let in_flight = Arc::clone(&self.poll_in_flight);
+        let allow_auto_follow = self
+            .manual_headset_override_until
+            .map(|t| Instant::now() >= t)
+            .unwrap_or(true);
 
         thread::spawn(move || {
             let pref = selected_mac.lock().unwrap().clone();
-            let st = get_bt_status(&bt_lock, pref.as_deref());
+            let st = get_bt_status_with_follow(&bt_lock, pref.as_deref(), allow_auto_follow);
             if let Ok(mut guard) = async_res.lock() {
                 guard.status = Some(st);
                 guard.done = true;
@@ -965,17 +991,28 @@ impl HudState {
 
         // 2. Arka plan BT görevi tamamlandıysa sonucu al
         let mut newly_connected_popup: Option<String> = None;
+        let mut auto_followed_mac: Option<String> = None;
         if let Ok(mut guard) = self.async_res.lock() {
             if guard.done {
                 if let Some(st) = guard.status.take() {
-                    let newly_connected = st.connected && !self.prev_connected;
+                    let mac_changed = !st.mac.is_empty()
+                        && !st.mac.eq_ignore_ascii_case(&self.bt_status.mac);
+                    let newly_connected = (st.connected && !self.prev_connected)
+                        || (st.connected && mac_changed);
                     let newly_disconnected = !st.connected && self.prev_connected;
+                    if st.connected && mac_changed {
+                        auto_followed_mac = Some(st.mac.clone());
+                    }
                     if st.connected != self.bt_status.connected
                         || st.battery != self.bt_status.battery
                         || st.found != self.bt_status.found
                         || st.name != self.bt_status.name
+                        || mac_changed
                     {
                         self.bt_status = st;
+                        if !self.bt_status.connected {
+                            self.detailed_bat = DetailedBattery::default();
+                        }
                         self.dirty = true;
                     }
                     self.prev_connected = self.bt_status.connected;
@@ -1002,6 +1039,11 @@ impl HudState {
                 }
                 guard.done = false;
             }
+        }
+        if let Some(new_mac) = auto_followed_mac {
+            *self.shared.selected_mac.lock().unwrap() = Some(new_mac);
+            self.manual_headset_override_until = None;
+            self.save_config();
         }
         if let Some(msg) = newly_connected_popup {
             self.trigger_auto_popup(msg, 4);
@@ -1034,9 +1076,17 @@ impl HudState {
             return;
         }
 
-        // BLE Sol/Sağ/Kutu pil verilerini senkronize et
-        let mut new_det = self.ble_watcher.get_ble_battery().unwrap_or_default();
-        new_det.single = self.bt_status.battery;
+        // BLE Sol/Sağ/Kutu pil verilerini senkronize et (yalnızca aktif bağlı kulaklıkta göster)
+        let mut new_det = if self.bt_status.connected {
+            self.ble_watcher.get_ble_battery().unwrap_or_default()
+        } else {
+            DetailedBattery::default()
+        };
+        new_det.single = if self.bt_status.connected {
+            self.bt_status.battery
+        } else {
+            None
+        };
         if new_det != self.detailed_bat {
             self.detailed_bat = new_det;
             if let Ok(mut sb) = self.shared.shared_battery.lock() {
@@ -1135,6 +1185,17 @@ impl HudState {
                 && now.duration_since(self.last_vol_poll) >= Duration::from_millis(800)
             {
                 self.last_vol_poll = now;
+                // Varsayılan hoparlör/kulaklık VB-CABLE sanal girişine kaydıysa otomatik kurtar
+                if let Some(rescued) = audio::rescue_hijacked_default_output(
+                    if self.bt_status.connected {
+                        Some(self.bt_status.name.as_str())
+                    } else {
+                        None
+                    },
+                ) {
+                    self.output_name = rescued.name;
+                    self.dirty = true;
+                }
                 if let Some(a) = audio::get_audio_state() {
                     if (a.volume - self.volume).abs() > 0.005 || a.muted != self.muted {
                         self.volume = a.volume;
@@ -2349,9 +2410,9 @@ impl HudState {
             );
         }
 
-        // Sol / Sağ / Kutu (L / R / K) şarj satırı
+        // Sol / Sağ / Kutu (L / R / K) şarj satırı (bağlı olmayan kulaklıkta başka cihazın BLE pilini gösterme)
         let bat_y = CARD_Y + 76.0;
-        if self.bt_status.connected || self.detailed_bat.has_granular() {
+        if self.bt_status.connected {
             let l_pct = self.detailed_bat.left.or(self.detailed_bat.single);
             let r_pct = self.detailed_bat.right.or(self.detailed_bat.single);
             let c_pct = self.detailed_bat.case_bat;
@@ -4487,6 +4548,7 @@ pub fn render_preview_pngs(out_dir: &str) {
         startup_enabled: true,
         startup_anim: 1.0,
         prev_connected: true,
+        manual_headset_override_until: None,
         auto_popup_until: None,
         auto_popup_restore_collapsed: false,
         low_bat_alerted: false,

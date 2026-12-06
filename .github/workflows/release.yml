@@ -26,12 +26,11 @@ jobs:
             - **`BudsSwitcher.exe`** — Standalone Windows executable (also used by the built-in Auto-Updater).
             - **`BudsSwitcher-Android.apk`** — *(Optional)* Signed native Android companion app. You do **not** need to install any phone app to use Virtual Multipoint on Windows.
 
-            **What's New in v1.4.0:**
-            - **System-Wide AI Microphone Noise Suppression (`Off | Med | High`):** Krisp-style real-time microphone noise cancellation powered by pure-Rust RNNoise (`nnnoiseless`) + VAD-guided soft noise gate (-24 dB Medium / -37 dB High), working across Discord, Valorant, CS2, Zoom, Chrome, and OBS with ~1–2% CPU active and 0% CPU when Off.
-            - **One-Time Guided Setup & Crash-Safe Auto-Restore:** Clicking `Med` or `High` for the first time explains and automatically sets up the free WHQL-signed VB-CABLE virtual audio driver in the background (anti-cheat safe, preserves your speaker output, and automatically restores your physical microphone on Off, exit, Windows shutdown, or crash recovery).
-            - **Mini Pill AI Waveform Indicator:** Separate rounded voice-waveform icon on the collapsed mini pill when AI noise suppression is active, alongside the red slashed-mic mute indicator.
-            - **Larger, Sharper Typography:** Bigger, effortlessly readable text across the entire HUD, mini pill, media bar, and Settings (~2.6 MB standalone portable EXE).
-            - **Seamless In-App Auto-Update:** Users on `v1.3.0` or earlier can update directly via Settings → **Update v1.4.0**.
+            **What's New in v1.4.1 (Hotfix):**
+            - **Auto-Follow Active Bluetooth Headset:** When another paired Bluetooth headset is connected in Windows (e.g. switching from Soundcore Q30 to Redmi Buds 6 Active), Buds Switcher now automatically switches to and displays the actively connected headset instead of staying stuck on a disconnected device.
+            - **VB-CABLE / Audio Output Hijack Protection:** Prevents Windows Plug & Play / VB-CABLE (`CABLE Input` / `CABLE In 16ch`) from ever hijacking your default speaker/headset output; automatically rescues playback back to your connected headset or speakers and ensures A2DP Stereo stays active on MediaTek/Realtek Bluetooth adapters.
+            - **Clean Disconnected Battery Display:** Disconnected headsets no longer show BLE battery broadcasts from another nearby earbud.
+            - **Seamless In-App Auto-Update:** Users on `v1.4.0` or earlier can update in one click via Settings → **Update v1.4.1**.
 
             **Security:** 100% Open Source · Pure Rust & Win32/WASAPI/COM (Zero PowerShell)
 
@@ -43,12 +42,11 @@ jobs:
             - **`BudsSwitcher.exe`** — Tek başına taşınabilir Windows uygulaması (dahili Otomatik Güncelleyici tarafından da kullanılır).
             - **`BudsSwitcher-Android.apk`** — *(Tamamen opsiyonel)* PC'den uzaklaşırken telefondan tek dokunuşla geçiş yapmak isteyen Android kullanıcıları için imzalı eşlikçi uygulama. Sadece Sanal Multipoint kullanacaksanız telefona uygulama kurmanıza gerek yoktur.
 
-            **v1.4.0 Yenilikleri:**
-            - **Sistem Çapında AI Mikrofon Gürültü Engelleme (`Yok | Orta | Yüksek`):** Discord, Valorant, CS2, Zoom, Chrome ve OBS dahil tüm uygulamalarda çalışan Krisp benzeri saf Rust RNNoise + yumuşak VAD gürültü kapısı (-24 dB Orta / -37 dB Yüksek; kapalıyken %0 CPU, açıkken ~%1–2 CPU).
-            - **İlk Sefere Mahsus Otomatik Kurulum & Güvenli Geri Yükleme:** `Orta` veya `Yüksek` ilk kez seçildiğinde kullanıcıya bilgi vererek ücretsiz WHQL imzalı VB-CABLE sürücüsünü arka planda otomatik kurar (anti-cheat uyumlu, hoparlör çıkışını korur; `Yok` seçildiğinde, uygulamadan çıkıldığında veya Windows kapanırken eski fiziksel mikrofonu otomatik geri yükler).
-            - **Mini Kapsül AI Ses Dalgası İkonu:** Gürültü engelleme açıkken üst mini kapsülde mikrofon kapatma ikonundan ayrı özel ses dalgası göstergesi.
-            - **Daha Büyük, Rahat Okunur Yazılar:** HUD, mini kapsül, medya çubuğu ve Ayarlar genelinde büyütülmüş keskin tipografi (~2.6 MB tek taşınabilir EXE).
-            - **Tek Tıkla Otomatik Güncelleme:** Eski sürümde (`v1.3.0` ve öncesi) olan kullanıcılar Ayarlar → **Güncelle v1.4.0** butonuna basarak doğrudan güncelleyebilir.
+            **v1.4.1 Düzeltmeleri:**
+            - **Bağlı Kulaklığı Otomatik Algılama:** Windows'ta başka bir Bluetooth kulaklık (ör. Redmi Buds 6 Active) bağlıyken HUD'un eski/bağlı olmayan bir kulaklıkta (ör. Soundcore Q30) takılı kalması düzeltildi — uygulama artık aktif bağlı kulaklığı otomatik takip eder.
+            - **Kulaklık Sesi Kesilmesi & VB-CABLE Koruması:** VB-CABLE kurulumu veya Windows açılışında varsayılan ses çıkışının `CABLE Input / CABLE In 16ch` sanal girişine kayıp kulaklık sesini kesmesi tamamen engellendi; A2DP Stereo çıkışı ve bağlı kulaklık ses yönlendirmesi otomatik korunur.
+            - **Temiz Pil Göstergesi:** Bağlı olmayan bir kulaklığın altında yakındaki başka bir kulaklığın BLE pil değerlerinin görünmesi düzeltildi.
+            - **Tek Tıkla Güncelleme:** `v1.4.0` ve eski sürüm kullanıcıları Ayarlar → **Güncelle v1.4.1** butonuna basarak doğrudan güncelleyebilir.
 
             **Güvenlik & Açık Kaynak:** %100 Açık Kaynak · Saf Rust & Yerel Win32/WASAPI/COM (Sıfır PowerShell)
           files: |
